@@ -17,8 +17,9 @@ to.
 
 **Live demo:** https://lewismoten.github.io/avioweave-switch-panel/ (Chrome or Edge; works without a panel too)
 
-> Status: 0.1.0. Built from published protocol notes and tested against pretend (mock) panels. One first test on a
-> real panel so far (see Tested hardware): the gear lights don't work there yet.
+> Status: 0.2.0. Built from published protocol notes and tested against pretend (mock) panels. Tested on one real
+> panel so far, on macOS + Chrome through a USB-C hub (see Tested hardware): the switches report, and the gear
+> lights and Identify work. Windows and Linux are not tested yet; see "Not confirmed yet" for what is still open.
 
 ## What the panel is
 
@@ -60,7 +61,7 @@ has only run against the pretend panels.
 
 | System | Status |
 | --- | --- |
-| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); **Gear lights confirmed** (December 2026, through a USB-C hub, version 0.2.0): green at connect with the gear down, red while the gear travels up then off, red while it travels down then green; N green + N red together = yellow. Asking the panel for its feature report (Read back) made every later light write stop answering until a replug, so the library never asks by itself. See "Seen on a real panel" below. |
+| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); **Gear lights confirmed** (December 2026, through a USB-C hub, version 0.2.0): green at connect with the gear down, red while the gear travels up then off, red while it travels down then green; N green + N red together = yellow. **Identify confirmed**: the nose light blinks yellow for about 3 seconds. Asking the panel for its feature report (Read back) made every later light write stop answering until a replug, so the library never asks by itself. See "Seen on a real panel" below. |
 | Windows + Chrome/Edge | Not yet tested on real hardware. |
 | Linux + Chrome (udev rule) | Not yet tested on real hardware. |
 
@@ -437,6 +438,7 @@ Model JU0023, macOS + Chrome, plugged in through a USB-C hub, library version 0.
 - The gear lights work with `sendFeatureReport(0, [lights])`, one byte, the descriptor's own form: green at connect
   with the gear down; gear up: red while it travels, then off; gear down: red, then green when done. N green and N red
   together show yellow.
+- Identify works: panel 1's nose light blinks yellow (green and red together) for about 3 seconds.
 - The lights are very bright. There is no brightness control: the feature report holds only the six on/off bits.
 - "Try all ways" on a fresh connection with byte `07`: `sendFeatureReport(0, [07])` (1 byte) was accepted in 3 ms.
   Feature reports `[07 00]` and `[00 07]` (2 bytes) and `sendReport(0, [07])` and `sendReport(0, [07 00])` were each
@@ -545,7 +547,7 @@ and what you saw.
    way, note it (the fix is `reverseGear`).
 8. Flip MASTER BAT off. The real gear lights go dark. Move the lever: the lights stay dark. Flip MASTER BAT on: the
    gear catches up (red, then green or dark).
-9. Click **Identify**. The real nose light blinks yellow (green and red together; yellow confirmed on the real panel)
+9. Click **Identify**. The real nose light blinks yellow (green and red together; confirmed on the real panel)
    for 3 seconds, then the lights go back to what they were.
 10. Reload the page. The panel reconnects without a click; check step 3's question again.
 11. Click **Disconnect & forget**. The card disappears; clicking Connect panel shows the chooser again.
