@@ -364,7 +364,7 @@ and what you saw.
    real panel. The three real gear lights turn green if the lever is down.
 5. Flip each of the other 12 switches up and down once. Each one moves in the picture and appears in the Switch log.
    Write down any switch that moves the wrong picture switch.
-6. Turn the magneto knob through OFF, R, L, BOTH, START and back. The picture's pointer follows. Note whether the
+6. Turn the magneto knob through OFF, L, R, BOTH, START (the order printed on the panel) and back. The picture's pointer follows. Note whether the
    real knob springs back from START by itself.
 7. Move the gear lever up. In the picture the lever goes up; the real lights turn red for about 3 seconds, then go
    dark. Move it down: red, then three green. If the picture's lever goes the opposite way, note it (the fix is
