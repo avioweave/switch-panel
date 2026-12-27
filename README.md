@@ -147,13 +147,19 @@ build step. The library itself (`src/`) has no dependencies.
 
 ### The 3D airplane's paint (skin contract)
 
-`demo/plane3d/plane.js` builds the airplane with no page coupling, so other three.js apps can use it (map `three` in
-an import map): `buildRetractablePlane({ registration, pattern, colors, paint })`. Its paint follows the same skin
-contract as a sister project's sport plane, so the two airplanes can share skins:
+The airplane is Needle (working name) from the [AvioWeave Hangar](https://github.com/lewismoten/avioweave-hangar)
+package, which holds AvioWeave's own 3D models for anyone's three.js games (three levels of detail, doors, control
+surfaces, every light; its README has the full API). This demo shows its most detailed level. The package is a
+development dependency (`github:lewismoten/avioweave-hangar#v0.1.0`); because the demo has no build step,
+`npm run sync-hangar` copies the installed package into `demo/vendor/avioweave-hangar/` (with a `VERSION.md`), and
+`test/hangar-sync.test.mjs` fails if that copy differs from the installed package, so the AvioWeave demos stay in
+step. To update: bump the tag in `package.json`, `npm install`, `npm run sync-hangar`, commit.
+`buildRetractablePlane({ registration, pattern, colors, paint })` builds it. Its paint follows the same skin
+contract as a sister project's airplane, so the two can share skins:
 
-- `colors` = `{ base, primary, accent }` as `0xRRGGBB` numbers. Six palettes: red and navy (the default), blue and
-  gold, teal and ochre, brown and harvest gold, green and copper, charcoal and orange (`LIVERY_PALETTES` in
-  `demo/plane3d/livery.js`).
+- `colors` = `{ base, primary, accent }` as `0xRRGGBB` numbers (or CSS colors). Six palettes: red and navy (the
+  default), blue and gold, teal and ochre, brown and harvest gold, green and copper, charcoal and orange
+  (`LIVERY_PALETTES`).
 - `pattern` = `'stripes'` (default), `'swoosh'`, `'two-tone'`, `'ribbon'` or `'chevron'`.
 - `registration`: a made-up 5-character mark, default NAVIO, a nod to the AvioWeave family. It can't be a real US
   registration: a US mark needs a digit 1-9 right after the N.

@@ -393,7 +393,7 @@ tick();
 // gets everything else)
 let view3d = null;
 if (!params.has('flat')) {
-  try { view3d = (await import('./plane3d/scene.js')).createView3d($('view3d')); } catch (err) { console.warn('3D view not available:', err); }
+  try { view3d = (await import('./scene3d.js')).createView3d($('view3d')); } catch (err) { console.warn('3D view not available:', err); }
 }
 if (view3d) {
   view3d.sync(plane);

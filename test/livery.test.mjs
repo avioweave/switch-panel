@@ -1,7 +1,7 @@
-// The 3D airplane's paint contract (demo/plane3d/livery.js): pure logic, no browser needed.
+// The 3D airplane's paint contract (the AvioWeave Hangar package, vendored in demo/vendor/avioweave-hangar/): pure logic, no browser needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIVERY_PATTERNS, LIVERY_PALETTES, DEFAULT_LIVERY, normLivery, marksColor, luminance, partColors, patternBands, paintAt, drawPaint, PAINT_W, PAINT_H } from '../demo/plane3d/livery.js';
+import { LIVERY_PATTERNS, LIVERY_PALETTES, DEFAULT_LIVERY, normLivery, marksColor, luminance, partColors, patternBands, paintAt, drawPaint, PAINT_W, PAINT_H } from '../demo/vendor/avioweave-hangar/src/models/needle/livery.js';
 
 test('livery contract: five pattern names, six palettes, default stripes + red and navy, NAVIO', () => {
   assert.deepEqual(LIVERY_PATTERNS, ['stripes', 'swoosh', 'two-tone', 'ribbon', 'chevron']);

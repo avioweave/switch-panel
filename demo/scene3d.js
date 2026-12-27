@@ -1,10 +1,11 @@
-// scene.js - the demo's 3D quarter view: the retractable plane (plane.js) on jacks in a hangar, seen from the front
+// scene3d.js - the demo's 3D quarter view: the retractable plane (Needle, from the AvioWeave Hangar package, vendored in
+// demo/vendor/avioweave-hangar/ by `npm run sync-hangar`) on jacks in a hangar, seen from the front
 // left and a little above, driven by the pretend airplane (airplane.js). No text over the picture: the dashboard
 // (dash.js) and the word list under the view carry the words.
 // Returns null when the browser has no WebGL (main.js then shows the word list only).
 import * as THREE from 'three';
-import { buildRetractablePlane, LIVERY_PALETTES } from './plane.js';
-import { outsideLights, hasPower, cowlOpen } from '../airplane.js';
+import { buildRetractablePlane, LIVERY_PALETTES } from './vendor/avioweave-hangar/src/index.js';
+import { outsideLights, hasPower, cowlOpen } from './airplane.js';
 
 export function webglAvailable() {
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
@@ -25,7 +26,7 @@ export function createView3d(figure, { livery = {} } = {}) {
   const fill = new THREE.DirectionalLight(0xe6eefc, 0.5); fill.position.set(-5, 1.2, -7);
   scene.add(hemi, sun, fill);
 
-  const plane = buildRetractablePlane(livery);
+  const plane = buildRetractablePlane({ ...livery, level: 'high' });   // the most detailed level, always
   scene.add(plane.group);
 
   // hangar floor: a big disc, lighter under the airplane, with faint rings, so the wheels stand out and the light

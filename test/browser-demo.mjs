@@ -318,7 +318,7 @@ await page.screenshot({ path: `${out}/demo-preview.png`, fullPage: true });
 await page.locator('#preview').screenshot({ path: `${out}/picture-preview.png` });
 // paint: every pattern and palette renders, marks contrast with the base
 s = await page.evaluate(async () => {
-  const { LIVERY_PATTERNS, LIVERY_PALETTES, luminance } = await import('./demo/plane3d/livery.js');
+  const { LIVERY_PATTERNS, LIVERY_PALETTES, luminance } = await import('./demo/vendor/avioweave-hangar/src/models/needle/livery.js');
   const out = [];
   for (const pattern of LIVERY_PATTERNS) for (const colors of LIVERY_PALETTES) {
     demo.view3d.setLivery({ pattern, colors });
