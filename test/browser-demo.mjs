@@ -56,6 +56,25 @@ const viewPixels = () => page.evaluate(() => {
   return { sum, distinct: distinct.size };
 });
 
+// a small square of the 3D canvas around a part (an anchor name, or 'pool:taxi' / 'pool:landing'): mean r, g, b and
+// the raw pixels (real pixels, read back after one drawn frame)
+const region = (what, r = 12) => page.evaluate(([what, r]) => {
+  const v3 = demo.view3d; v3.render(0);
+  const p = v3.camera.position.clone();
+  if (what.startsWith('pool:')) v3.pools[what.slice(5)].getWorldPosition(p); else v3.plane.anchors[what].getWorldPosition(p);
+  p.project(v3.camera);
+  const src = v3.canvas, x = Math.round((p.x + 1) / 2 * src.width), y = Math.round((1 - p.y) / 2 * src.height);
+  const c = document.createElement('canvas'); c.width = c.height = 2 * r;
+  const g = c.getContext('2d'); g.drawImage(src, x - r, y - r, 2 * r, 2 * r, 0, 0, 2 * r, 2 * r);
+  const d = g.getImageData(0, 0, 2 * r, 2 * r).data;
+  let R = 0, G = 0, B = 0;
+  for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; }
+  const n = d.length / 4;
+  return { at: [x, y], r: R / n, g: G / n, b: B / n, sum: (R + G + B) / n, px: Array.from(d) };
+}, [what, r]);
+const short = (q) => JSON.stringify({ at: q.at, r: Math.round(q.r), g: Math.round(q.g), b: Math.round(q.b) });
+const settle = async (n = 8) => { for (let i = 0; i < n; i++) await view(0.1); };   // let animations (cowl flaps) finish
+
 // ---- 1. no panel: the pretend preview panel works by itself and drives the pretend airplane
 await page.goto(base);
 await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
@@ -91,10 +110,28 @@ await click('#preview', 'switch', 'NAV');
 await wait(200);
 v = await view();
 check('NAV on: the 3D view shows the nav lights', v.lights.nav === true, JSON.stringify(v.lights));
-s = await page.evaluate(() => [...document.querySelectorAll('#view3d .tag')].find((t) => t.dataset.key === 'navLeft')?.textContent);
-check('3D view: plain-words label over the canvas says nav ON', /nav ON/.test(s || ''), s);
+s = await page.evaluate(() => [...document.querySelectorAll('#view3d .tag')].map((t) => t.dataset.key).sort().join(','));
+check('3D view: labels only where the picture needs one (cowl flaps, nose and main wheels; no nav, beacon, pitot ...)', s === 'cowl,mainGear,noseGear', s);
 s = await page.evaluate(() => ({ n: document.querySelectorAll('#partsList li').length, bat: document.querySelector('#partsList li').textContent }));
-check('word list: 13 plain-words lines, battery on', s.n === 13 && /Battery: on/.test(s.bat), JSON.stringify(s));
+check('word list: 15 plain-words lines, battery on', s.n === 15 && /Battery: on/.test(s.bat), JSON.stringify(s));
+// the cabin: PANEL lights the seats warm; AVIONICS adds a red glow from the radio stack
+const cab0 = await region('cabin', 14);
+await click('#preview', 'switch', 'PANEL');
+await wait(200);
+v = await view();
+const cab1 = await region('cabin', 14);
+check('PANEL on: the cabin lights up (state + brighter seats in real pixels)', v.cabin.panel && cab1.sum > cab0.sum * 1.12, `${short(cab0)} -> ${short(cab1)}`);
+await click('#preview', 'switch', 'AVIONICS');
+await wait(200);
+v = await view();
+const cab2 = await region('cabin', 14);
+check('AVIONICS on too: a red glow joins the warm light (redder cabin pixels)', v.cabin.avionics && v.cabin.panel && (cab2.r - cab2.g) > (cab1.r - cab1.g) + 3, `${short(cab1)} -> ${short(cab2)}`);
+await click('#preview', 'switch', 'PANEL');
+await wait(200);
+await view();
+const cab3 = await region('cabin', 14);
+check('AVIONICS alone: red cabin glow (red well above green)', cab3.r - cab3.g > (cab0.r - cab0.g) + 6, `${short(cab0)} vs ${short(cab3)}`);
+await click('#preview', 'switch', 'AVIONICS');
 // real pixels: the canvas is not blank, and switching the landing light on changes it (beam + light on the floor)
 const px0 = await viewPixels();
 check('3D canvas is not blank (many colors)', px0.distinct > 40, JSON.stringify(px0));
@@ -111,11 +148,21 @@ v = await view();
 check('PITOT HEAT and DE-ICE show on the 3D view', v.pitotHeat && v.deIce, JSON.stringify({ pitot: v.pitotHeat, ice: v.deIce }));
 await click('#preview', 'switch', 'COWL');
 await wait(200);
+await settle();
 v = await view();
-check('COWL up (CLOSE): cowl flaps closed in 3D', v.cowl === 0, String(v.cowl));
+const cw0 = await region('cowl', 12);
+check('COWL up (CLOSE): cowl flaps closed in 3D (flush)', v.cowl === 0 && v.cowlDeg === 0, JSON.stringify({ cowl: v.cowl, deg: v.cowlDeg }));
 await click('#preview', 'switch', 'COWL');
 await wait(200);
-check('COWL down: cowl flaps open in 3D', (await view()).cowl === 1);
+v = await view(0.1);
+check('COWL down: cowl flaps start to swing open (animated)', v.cowl === 1 && v.cowlFlap > 0 && v.cowlFlap < 1, JSON.stringify({ cowl: v.cowl, flap: v.cowlFlap }));
+await settle();
+v = await view();
+const cw1 = await region('cowl', 12);
+let cdiff = 0;
+for (let i = 0; i < cw0.px.length; i += 4) cdiff += Math.abs(cw0.px[i] - cw1.px[i]) + Math.abs(cw0.px[i + 1] - cw1.px[i + 1]) + Math.abs(cw0.px[i + 2] - cw1.px[i + 2]);
+cdiff /= cw0.px.length / 4;
+check('COWL down: cowl flaps open about 34 degrees and the picture changes there (real pixels)', v.cowl === 1 && v.cowlDeg >= 30 && v.cowlDeg <= 36 && cdiff > 6, JSON.stringify({ deg: v.cowlDeg, meanDiff: Math.round(cdiff), at: cw0.at }));
 await click('#preview', 'gear', 'up');
 await wait(400);
 s = await page.evaluate(() => ({ lights: demo.previewBus.panels[0].shown, gear: demo.preview.state.gear }));
@@ -140,6 +187,13 @@ v = await view();
 check('TAXI on with the gear up: the taxi light (on the nose leg) is folded away, no beam', v.lights.taxi && !v.lights.taxiShining, JSON.stringify(v.lights));
 await click('#preview', 'switch', 'TAXI');
 await click('#preview', 'switch', 'BAT');                 // no electricity: the gear can't move
+await click('#preview', 'switch', 'PANEL');
+await click('#preview', 'switch', 'AVIONICS');
+await wait(200);
+v = await view();
+check('PANEL and AVIONICS on with MASTER BAT off: the cabin stays dark', !v.cabin.panel && !v.cabin.avionics && !v.lights.panel, JSON.stringify(v.cabin));
+await click('#preview', 'switch', 'PANEL');
+await click('#preview', 'switch', 'AVIONICS');
 await click('#preview', 'gear', 'down');
 await wait(1000);
 s = await page.evaluate(() => ({ lights: demo.previewBus.panels[0].shown, gear: { ...demo.plane.gear } }));
@@ -148,6 +202,22 @@ await click('#preview', 'switch', 'BAT');
 await page.waitForFunction(() => Object.values(demo.plane.gear).every((g) => g === 1) && Object.values(demo.previewBus.panels[0].shown || {}).every((c) => c === 'green'), null, { timeout: 60000 }).catch(() => {});
 s = await page.evaluate(() => demo.previewBus.panels[0].shown);
 check('battery back on: gear comes down, three green', Object.values(s).every((c) => c === 'green'), JSON.stringify(s));
+// taxi light with the nose gear down: a wide pool on the floor just ahead of the nose wheel; landing: narrow and far
+await view();
+const tx0 = await region('pool:taxi', 16);
+await click('#preview', 'switch', 'TAXI');
+await wait(200);
+v = await view();
+const tx1 = await region('pool:taxi', 16);
+check('TAXI on with the gear down: a pool of light on the floor ahead of the nose wheel (real pixels)', v.lights.taxiShining && tx1.sum > tx0.sum * 1.3 + 10, `${short(tx0)} -> ${short(tx1)}`);
+await page.locator('#plane3d').screenshot({ path: `${out}/view3d-taxi.png` });
+s = await page.evaluate(() => {
+  const P = demo.view3d.pools, S = demo.view3d.spots, nose = demo.view3d.plane.lamps.taxi.lens.getWorldPosition(P.taxi.position.clone());
+  const wing = demo.view3d.plane.lamps.landing.lens.getWorldPosition(P.taxi.position.clone());
+  return { taxiWide: P.taxi.scale.x, landWide: P.landing.scale.x, taxiAhead: +(nose.z - P.taxi.position.z).toFixed(2), landAhead: +(wing.z - P.landing.position.z).toFixed(2), taxiAngle: S.taxi.angle, landAngle: S.landing.angle, taxiI: S.taxi.intensity, landI: S.landing.intensity };
+});
+check('taxi beam is wider and lands closer than the landing beam', s.taxiWide > 2 * s.landWide && s.taxiAhead < 2.5 && s.landAhead > 5 && s.taxiAngle > 3 * s.landAngle, JSON.stringify(s));
+await click('#preview', 'switch', 'TAXI');
 // drag the knob around (OFF ... START) and the gear lever, like a hand would
 async function drag(selector, from, to) {
   const a = await point(selector, ...from), b = await point(selector, ...to);
@@ -194,7 +264,7 @@ await page.goto(base + '?flat=1');
 await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
 await page.evaluate(() => demo.view3d?.stop());   // SwiftShader: draw only when a check asks (view())
 s = await page.evaluate(() => ({ note: !document.querySelector('#view3d .nogl').hidden, canvasShown: document.querySelector('#plane3d').getClientRects().length > 0, words: document.querySelectorAll('#partsList li').length, view: !!demo.view3d }));
-check('without WebGL: note shown, no 3D canvas, word list still there', s.note && !s.canvasShown && s.words === 13 && !s.view, JSON.stringify(s));
+check('without WebGL: note shown, no 3D canvas, word list still there', s.note && !s.canvasShown && s.words === 15 && !s.view, JSON.stringify(s));
 
 // ---- 2. ?mock=1: two pretend panels through Connect
 await page.goto(base + '?mock=1');
@@ -415,7 +485,7 @@ for (const [w, h] of [[1440, 760], [1280, 700]]) for (const q of ['', '?mock=1&p
   await pg.waitForFunction(() => window.demo, null, { timeout: 30000 });
   await pg.waitForTimeout(400);
   const r = await pg.evaluate(() => ({ labels: getComputedStyle(document.querySelector('#view3d .labels')).display, words: document.querySelectorAll('#partsList li').length, wide: document.documentElement.scrollWidth <= innerWidth + 1 }));
-  check('phone: no labels over the 3D view, the word list carries them, no sideways scrolling', r.labels === 'none' && r.words === 13 && r.wide, JSON.stringify(r));
+  check('phone: no labels over the 3D view, the word list carries them, no sideways scrolling', r.labels === 'none' && r.words === 15 && r.wide, JSON.stringify(r));
   await pg.screenshot({ path: `${out}/layout-phone.png`, fullPage: true });
   await pg.close();
 }

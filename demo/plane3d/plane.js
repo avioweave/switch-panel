@@ -22,7 +22,8 @@
 //
 // Moving parts and lights: plane.update(state, dt) with
 //   { gear: { nose, left, right } (1 = down and locked, 0 = up), rpm, lights: { nav, beacon, strobe, taxi, landing,
-//     panel }, pitotHeat, deIce, cowlOpen (0 closed .. 1 open) }
+//     panel }, avionics, pitotHeat, deIce, cowlOpen (0 closed .. 1 open; the flaps swing there in about half a second),
+//     cabinBright (scales the cabin lights, e.g. 2 in daylight) }
 // plane.anchors holds named Object3Ds at interesting places (for labels); plane.view reports what is shown.
 import * as THREE from 'three';
 import { normLivery, partColors, drawPaint, PAINT_W, PAINT_H, hexCss } from './livery.js';
@@ -215,10 +216,13 @@ export function buildRetractablePlane({ registration, pattern, colors, paint } =
   const M = {
     skin: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.05 }),
     base: std(0xffffff), primary: std(0xffffff), fin: std(0xffffff), spinner: std(0xcccccc, { metalness: 0.6, roughness: 0.3 }),
-    metal: std(0x9aa3ad, { metalness: 0.7, roughness: 0.35 }), dark: std(0x2a2e33, { roughness: 0.8 }),
-    tire: std(0x1b1d20, { roughness: 0.9 }), well: new THREE.MeshBasicMaterial({ color: 0x15181c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }),
+    // struts and hubs: light and only a little metallic (with no environment map, shiny metal looks black)
+    metal: std(0xc9ced5, { metalness: 0.3, roughness: 0.38 }), dark: std(0x2a2e33, { roughness: 0.8 }),
+    tire: std(0x474c53, { roughness: 0.85 }), rim: std(0xe9edf1, { roughness: 0.4, metalness: 0.15 }),
+    cowlFlap: std(0x6d7580, { roughness: 0.55, side: THREE.DoubleSide }), exit: new THREE.MeshBasicMaterial({ color: 0x0b0d10, side: THREE.DoubleSide }), well: new THREE.MeshBasicMaterial({ color: 0x15181c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }),
     blade: std(0x23262a, { roughness: 0.6 }), tip: std(0xffd640, { roughness: 0.5 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x4f7898, roughness: 0.06, metalness: 0.35, transparent: true, opacity: 0.78, emissive: 0x000000 }),
+    // nearly clear, so the cabin shows through (a faint blue edge tint and a shine)
+    glass: new THREE.MeshStandardMaterial({ color: 0xb8d4ea, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, emissive: 0x000000, depthWrite: false }),
     boot: std(0x26292d, { roughness: 0.85, emissive: 0x000000 }),
   };
 
@@ -234,13 +238,41 @@ export function buildRetractablePlane({ registration, pattern, colors, paint } =
     }
     return uv;
   };
-  mesh(loft(rings, { capEnd: true, uv: paintUV }), M.skin, group, 'fuselage');
-  // cowling seam ring (a thin dark band) and the canopy
+  // the cabin opening: the skin is cut away under the canopy (a smooth ellipse, in the skin's shader), so you can see
+  // in through the glass
+  const fuseGeo = loft(rings, { capEnd: true, uv: paintUV });
+  M.skin.customProgramCacheKey = () => 'skin-cabin-cut';
+  M.skin.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      { vec2 e = vec2(vRest.x / ${CABIN.hx.toFixed(3)}, (vRest.z - (${CABIN.zc.toFixed(3)})) / ${CABIN.hz.toFixed(3)});
+        if (vRest.y > 1.45 && dot(e, e) < 1.0) discard; }`);
+  };
+  mesh(fuseGeo, M.skin, group, 'fuselage');
+  // cowling seam ring (a thin dark band) and the canopy (it sits a little into the body, so its rim meets the skin)
   mesh(loft([-2.92, -2.9].map((z) => Array.from({ length: ringN }, (_, j) => bodyPoint(z, (j / ringN) * Math.PI * 2, 0.004)))), M.dark, group, 'cowl-seam');
-  const canopy = new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2);
-  canopy.scale(0.48, 0.5, 1.25);
+  const canopy = new THREE.SphereGeometry(1, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+  canopy.scale(0.48, 0.6, 1.25);
   const canopyMesh = mesh(canopy, M.glass, group, 'canopy');
-  canopyMesh.position.set(0, 1.66, -1.0);
+  canopyMesh.position.set(0, 1.58, CABIN.zc); canopyMesh.renderOrder = 4;
+  // a dark frame where the glass meets the skin, so the clear canopy still reads as a canopy
+  {
+    const topY = (x, z) => { const q = section(z), cy = (q.bot + q.top) / 2, hh = (q.top - q.bot) / 2; return cy + hh * Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, Math.abs(x) / q.hw), EXP)), 1 / EXP); };
+    const glassY = (x, z) => 1.58 + 0.6 * Math.sqrt(Math.max(0, 1 - (x / 0.48) ** 2 - ((z - CABIN.zc) / 1.25) ** 2));
+    const pts = [];
+    for (let i = 0; i < 64; i++) {
+      const f = (i / 64) * Math.PI * 2, at = (t) => [0.48 * t * Math.cos(f), CABIN.zc + 1.25 * t * Math.sin(f)];
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2, [x, z] = at(m); glassY(x, z) > topY(x, z) ? lo = m : hi = m; }
+      const [x, z] = at(lo); pts.push(new THREE.Vector3(x, topY(x, z) + 0.006, z));
+    }
+    mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 128, 0.016, 6, true), M.dark, group, 'canopy-frame');
+  }
+  const cabin = buildCabin(M, mesh, std);
+  group.add(cabin.group);
+  anchor('cabin', 0, 1.75, CABIN.zc - 0.4);
 
   // ---- wings (base), tips (primary)
   for (const side of [-1, 1]) {
@@ -297,23 +329,35 @@ export function buildRetractablePlane({ registration, pattern, colors, paint } =
   const disc = mesh(new THREE.CircleGeometry(0.97, 48), discMat, prop, 'prop-disc'); disc.position.z = -0.02; disc.visible = false;
   anchor('propeller', 0, 1.25, -4.4);
 
-  // ---- cowl flaps: two little doors at the bottom back of the engine cover, hinged at their front edges
-  const cowlFlaps = [];
+  // ---- cowl flaps: one door each side on the lower back edge of the engine cover, hinged at its front edge; open,
+  // its back edge swings out 34 degrees and shows the dark air exit behind it (big enough to see from the front left)
+  const cowlFlaps = [], COWL_OPEN = 34 * Math.PI / 180, CF = { za: -3.52, zb: -2.93, t0: 198, t1: 262 };
   for (const side of [-1, 1]) {
-    const hinge = new THREE.Group(), z0 = -3.1, len = 0.26, x = side * 0.2;
-    hinge.position.set(x, section(z0).bot + 0.04, z0); group.add(hinge);
-    const g = new THREE.BoxGeometry(0.26, 0.012, len); g.translate(0, 0, len / 2);
-    mesh(g, M.dark, hinge, 'cowl-flap');
-    cowlFlaps.push(hinge);
+    const th = (u) => { const d = lerp(CF.t0, CF.t1, u) * Math.PI / 180; return side < 0 ? d : Math.PI - d; };   // left: 198..262 deg; right mirrored
+    const a = bodyPoint(CF.za, th(0), 0.006), b = bodyPoint(CF.za, th(1), 0.006), mid = a.clone().add(b).multiplyScalar(0.5);
+    const hinge = new THREE.Group(); hinge.position.copy(mid); group.add(hinge);
+    const g = surfacePatch((u, v) => bodyPoint(lerp(CF.za, CF.zb, v), th(u), 0.008 + 0.006 * v).sub(mid), 8, 4);
+    mesh(g, M.cowlFlap, hinge, 'cowl-flap');
+    // the air exit under the door: a dark patch on the skin, hidden by the closed door, seen when it swings out
+    mesh(surfacePatch((u, v) => bodyPoint(lerp(CF.za + 0.06, CF.zb, v), th(u), 0.003), 8, 4), M.exit, group, 'cowl-exit');
+    // open = the back edge moves away from the body's center line: pick the rotation sign that does that
+    const axis = b.clone().sub(a).normalize(), rear = bodyPoint(CF.zb, th(0.5), 0.008).sub(mid);
+    const outward = (sgn) => { const p = rear.clone().applyAxisAngle(axis, sgn * COWL_OPEN).add(mid); return Math.hypot(p.x, p.y - 1.25); };
+    const sgn = outward(1) > outward(-1) ? 1 : -1;
+    cowlFlaps.push({ hinge, axis, sgn });
   }
-  anchor('cowl', -0.22, 0.78, -2.9);
+  anchor('cowl', bodyPoint(CF.zb, CF.t0 * Math.PI / 180 + 0.35, 0.03).x, bodyPoint(CF.zb, CF.t0 * Math.PI / 180 + 0.35, 0.03).y, CF.zb - 0.05);
 
   // ---- landing gear. Main legs fold inward into the wings; the nose leg folds back into the nose.
   const WHEEL_R = 0.21, NOSE_R = 0.17;
   const wheel = (r, w) => {
     const g = new THREE.Group();
     const tire = new THREE.TorusGeometry(r * 0.7, r * 0.3, 10, 24); tire.rotateY(Math.PI / 2); mesh(tire, M.tire, g);
-    const hub = new THREE.CylinderGeometry(r * 0.45, r * 0.45, w, 16); hub.rotateZ(Math.PI / 2); mesh(hub, M.metal, g);
+    // a light rim on both faces, so the wheels read against a dark hangar
+    const hub = new THREE.CylinderGeometry(r * 0.5, r * 0.5, w * 1.02, 18); hub.rotateZ(Math.PI / 2); mesh(hub, M.rim, g);
+    for (const sx of [-1, 1]) {
+      const edge = new THREE.TorusGeometry(r * 0.52, r * 0.045, 6, 24); edge.rotateY(Math.PI / 2); edge.translate(sx * w * 0.5, 0, 0); mesh(edge, M.rim, g);
+    }
     return g;
   };
   const strut = (len, r = 0.03) => { const g = new THREE.CylinderGeometry(r, r, len, 10); g.translate(0, -len / 2, 0); return g; };
@@ -455,8 +499,8 @@ export function buildRetractablePlane({ registration, pattern, colors, paint } =
   }
 
   // ---- animation state
-  let propAngle = 0, apparent = 0, time = 0;
-  const view = { gear: { nose: 1, left: 1, right: 1 }, doors: { nose: 1, left: 0, right: 0 }, rpm: 0, propAngle: 0, propDisc: 0, lights: {}, pitotHeat: false, deIce: false, cowl: 0, livery: null };
+  let propAngle = 0, apparent = 0, time = 0, cowlPos = 0;
+  const view = { gear: { nose: 1, left: 1, right: 1 }, doors: { nose: 1, left: 0, right: 0 }, rpm: 0, propAngle: 0, propDisc: 0, lights: {}, cabin: {}, pitotHeat: false, deIce: false, cowl: 0, cowlFlap: 0, cowlDeg: 0, livery: null };
   function update(s = {}, dt = 0) {
     time += dt;
     const g = s.gear || view.gear;
@@ -485,10 +529,12 @@ export function buildRetractablePlane({ registration, pattern, colors, paint } =
     for (const m of [M.blade, M.tip]) { m.transparent = blur > 0; m.opacity = 1 - 0.8 * blur; }
     view.rpm = rpm; view.propAngle = propAngle; view.propDisc = blur;
 
-    // cowl flaps
+    // cowl flaps: swing to the switch's position in about half a second
     const cowl = clamp(s.cowlOpen ?? 0);
-    for (const h of cowlFlaps) h.rotation.x = cowl * 0.55;
-    view.cowl = cowl;
+    cowlPos += clamp(cowl - cowlPos, -dt * 2, dt * 2);
+    const cf = smooth(cowlPos);
+    for (const f of cowlFlaps) f.hinge.quaternion.setFromAxisAngle(f.axis, f.sgn * cf * COWL_OPEN);
+    view.cowl = cowl; view.cowlFlap = cowlPos; view.cowlDeg = Math.round(cf * COWL_OPEN * 180 / Math.PI);
 
     // lights
     const L = s.lights || {};
@@ -503,7 +549,10 @@ export function buildRetractablePlane({ registration, pattern, colors, paint } =
       if (l.cone) l.cone.visible = !!on;
     }
     view.lights = { nav: !!L.nav, beacon: !!L.beacon, strobe: !!L.strobe, taxi: !!L.taxi, landing: !!L.landing, panel: !!L.panel, taxiShining };
-    M.glass.emissive.setHex(s.deIce ? 0x0d3550 : L.panel ? 0x3a2408 : 0x000000);
+    // cabin: PANEL = warm light on the instrument panel and seats; avionics = red glow from the radio stack
+    cabin.set({ panel: !!L.panel, avionics: !!s.avionics, bright: s.cabinBright ?? 1 });
+    view.cabin = { panel: !!L.panel, avionics: !!s.avionics };
+    M.glass.emissive.setHex(s.deIce ? 0x0d3550 : 0x000000);
 
     // pitot heat: the tube glows orange and heat shimmer rises from it
     const heat = !!s.pitotHeat;
@@ -523,6 +572,132 @@ export function buildRetractablePlane({ registration, pattern, colors, paint } =
   setLivery({ registration, pattern, colors }, paint);
   update({}, 0);
   return { group, anchors, groundY, update, setLivery, view, lamps: LAMP, get livery() { return livery; }, bounds: { length: Z1 - Z0 + 0.5, span: WING.span * 2 } };
+}
+
+// ------------------------------------------------------------------ the cabin under the canopy
+// the opening in the top skin (an ellipse in plan: center z, half width, half length) and the cabin's length
+const CABIN = { zc: -1.0, hx: 0.43, hz: 1.13, za: -2.12, zb: 0.12 };
+function panelFaceTexture() {   // instrument panel face, 512x128: six round gauges left, radio stack in the middle
+  const c = canvas(512, 128), g = c.getContext('2d');
+  g.fillStyle = '#2b2f35'; g.fillRect(0, 0, 512, 128);
+  const glow = canvas(512, 128), e = glow.getContext('2d');
+  e.fillStyle = '#000'; e.fillRect(0, 0, 512, 128);
+  for (let i = 0; i < 6; i++) {
+    const x = 46 + (i % 3) * 64, y = i < 3 ? 38 : 92;
+    for (const [ctx, ring, face] of [[g, '#9aa1a9', '#0d0f12'], [e, '#ffcf8a', '#5a3a10']]) {
+      ctx.fillStyle = face; ctx.beginPath(); ctx.arc(x, y, 25, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = ring; ctx.lineWidth = 3; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 15 * Math.cos(i * 1.1), y - 15 * Math.sin(i * 1.1)); ctx.stroke();
+    }
+  }
+  for (let i = 0; i < 4; i++) {   // switches and placards on the right
+    g.fillStyle = '#c9ced5'; g.fillRect(380 + i * 30, 96, 8, 16);
+    e.fillStyle = '#7a5520'; e.fillRect(376 + i * 30, 84, 16, 6);
+  }
+  const t = new THREE.CanvasTexture(c), te = new THREE.CanvasTexture(glow);
+  t.colorSpace = te.colorSpace = THREE.SRGBColorSpace;
+  return [t, te];
+}
+function radioTexture() {   // the radio stack: dark boxes with red-lit displays (the emissive map is the displays only)
+  const c = canvas(128, 160), g = c.getContext('2d'), glow = canvas(128, 160), e = glow.getContext('2d');
+  g.fillStyle = '#16181c'; g.fillRect(0, 0, 128, 160); e.fillStyle = '#000'; e.fillRect(0, 0, 128, 160);
+  for (let i = 0; i < 4; i++) {
+    const y = 8 + i * 38;
+    g.fillStyle = '#23262b'; g.fillRect(6, y, 116, 32);
+    g.fillStyle = '#3a0d0b'; g.fillRect(14, y + 8, 64, 16);
+    e.fillStyle = '#ff3a26'; e.fillRect(14, y + 8, 64, 16);
+    e.fillStyle = '#ff6a4a'; for (let k = 0; k < 3; k++) e.fillRect(88 + k * 10, y + 12, 6, 8);
+  }
+  const t = new THREE.CanvasTexture(c), te = new THREE.CanvasTexture(glow);
+  t.colorSpace = te.colorSpace = THREE.SRGBColorSpace;
+  return [t, te];
+}
+// Two small point lights that only the cabin's materials receive: added to the emitted light (so no shadows are
+// needed to keep them from shining through the skin). Plain math, no pow().
+function cabinLit(m, U) {
+  m.customProgramCacheKey = () => 'cabin-lit';
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 cabinLightPos[2];\nuniform vec3 cabinLightColor[2];')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        vec3 fp = -vViewPosition;
+        for (int i = 0; i < 2; i++) {
+          vec3 l = (viewMatrix * vec4(cabinLightPos[i], 1.0)).xyz - fp;
+          float d2 = dot(l, l);
+          float ndl = max(dot(normal, l * inversesqrt(max(d2, 1e-6))), 0.0);
+          float fall = clamp(1.0 - d2 / 4.0, 0.0, 1.0);
+          totalEmissiveRadiance += diffuseColor.rgb * cabinLightColor[i] * (ndl * fall * fall / (d2 + 0.1));
+        }
+      }`);
+  };
+}
+/** Seats, instrument panel, glareshield, yokes, an inside lining and the two cabin lights. set({ panel, avionics, bright }). */
+function buildCabin(M, mesh, std0) {
+  const group = new THREE.Group(); group.name = 'cabin';
+  const cabinMats = [], std = (c, o) => { const m = std0(c, o); cabinMats.push(m); return m; };
+  const CABIN_U = { cabinLightPos: { value: [new THREE.Vector3(), new THREE.Vector3()] }, cabinLightColor: { value: [new THREE.Vector3(), new THREE.Vector3()] } };
+  const box = (w, h, d, mat, x, y, z, parent = group, name = '') => { const m = mesh(new THREE.BoxGeometry(w, h, d), mat, parent, name); m.position.set(x, y, z); return m; };
+  // the inside lining: the body's shape a little smaller, drawn from inside only (front and back walls included)
+  const lining = std(0x6a655d, { roughness: 0.85, side: THREE.BackSide });
+  const rings = [];
+  for (let i = 0; i <= 12; i++) { const z = lerp(CABIN.za, CABIN.zb, i / 12); rings.push(Array.from({ length: 40 }, (_, j) => bodyPoint(z, (j / 40) * Math.PI * 2, -0.02))); }
+  mesh(loft(rings, { capStart: true, capEnd: true }), lining, group, 'cabin-lining');
+  const floorY = 0.98;
+  box(0.94, 0.02, CABIN.zb - CABIN.za - 0.05, std(0x3d3a35, { roughness: 0.95 }), 0, floorY, (CABIN.za + CABIN.zb) / 2, group, 'cabin-floor');
+  // seats: light tan, so they catch the cabin lights
+  const seatMat = std(0xe0cba6, { roughness: 0.5 }), trim = std(0x8a7a64, { roughness: 0.6 });
+  const seat = (x, z, w, backH, name) => {
+    const s = new THREE.Group(); s.name = name; s.position.set(x, 0, z); group.add(s);
+    box(w, 0.13, 0.46, seatMat, 0, floorY + 0.26, 0, s);
+    box(w * 0.8, 0.2, 0.3, trim, 0, floorY + 0.1, 0, s);
+    const back = new THREE.Group(); back.position.set(0, floorY + 0.3, 0.24); back.rotation.x = 0.2; s.add(back);   // leans back
+    box(w, backH, 0.1, seatMat, 0, backH / 2, 0, back);
+    if (backH > 0.45) box(w * 0.62, 0.15, 0.09, seatMat, 0, backH + 0.09, 0, back);   // headrest
+    return s;
+  };
+  seat(-0.25, -1.08, 0.38, 0.5, 'seat-left'); seat(0.25, -1.08, 0.38, 0.5, 'seat-right');
+  seat(0, -0.28, 0.86, 0.36, 'rear-bench');
+  // instrument panel (faces back toward the seats), radio stack in its middle, glareshield on top
+  const [faceTex, faceGlow] = panelFaceTexture(), [radioTex, radioGlow] = radioTexture();
+  const PZ = -1.93, panelMat = std(0xffffff, { map: faceTex, emissiveMap: faceGlow, emissive: 0x000000, roughness: 0.7 });
+  box(0.84, 0.3, 0.06, std(0x2b2f35, { roughness: 0.75 }), 0, 1.43, PZ - 0.03, group, 'instrument-panel');
+  const face = mesh(new THREE.PlaneGeometry(0.84, 0.3), panelMat, group, 'panel-face'); face.position.set(0, 1.43, PZ + 0.002);
+  const radioMat = std(0xffffff, { map: radioTex, emissiveMap: radioGlow, emissive: 0x000000, roughness: 0.6 });
+  const radio = mesh(new THREE.PlaneGeometry(0.18, 0.24), radioMat, group, 'radio-stack'); radio.position.set(0.06, 1.42, PZ + 0.006);
+  box(0.8, 0.04, 0.24, std(0x1d2024, { roughness: 0.9 }), 0, 1.6, PZ + 0.07, group, 'glareshield');
+  // a red strip under the glareshield's back edge: the radio stack's glow seen from outside
+  const lipMat = new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false });
+  box(0.5, 0.012, 0.012, lipMat, 0.06, 1.575, PZ + 0.19, group, 'glareshield-lip');
+  // yokes
+  const yokeMat = std(0x1f2226, { roughness: 0.6 });
+  for (const x of [-0.25, 0.25]) {
+    const shaft = new THREE.CylinderGeometry(0.014, 0.014, 0.24, 8); shaft.rotateX(Math.PI / 2);
+    const m = mesh(shaft, yokeMat, group); m.position.set(x, 1.4, PZ + 0.12);
+    box(0.22, 0.035, 0.03, yokeMat, x, 1.4, PZ + 0.25);
+    for (const sx of [-1, 1]) box(0.03, 0.09, 0.03, yokeMat, x + sx * 0.1, 1.43, PZ + 0.25);
+  }
+  // the lights: warm white on the panel and seats (PANEL) and red from the radio stack (avionics). They are added in
+  // the cabin's own materials only (see cabinLit), so no light shines through the skin onto the wings or the floor.
+  const LP = [new THREE.Vector3(0, 1.58, -1.6), new THREE.Vector3(0.06, 1.4, -1.6)];   // panel flood, radio stack
+  for (const m of cabinMats) cabinLit(m, CABIN_U);
+  const panelGlow = glowSprite(0xffc27a, 0.8), radioGlow2 = glowSprite(0xff2a14, 0.9);
+  panelGlow.position.set(0, 1.6, -1.72); radioGlow2.position.set(0.06, 1.52, -1.74);
+  panelGlow.material.opacity = 0.5; radioGlow2.material.opacity = 0.75;
+  group.add(panelGlow, radioGlow2);
+  const warm = new THREE.Color(0xffc27a), red = new THREE.Color(0xff2a14);
+  function set({ panel, avionics, bright = 1 }) {
+    group.updateWorldMatrix(true, false);
+    LP.forEach((p, i) => group.localToWorld(CABIN_U.cabinLightPos.value[i].copy(p)));
+    CABIN_U.cabinLightColor.value[0].set(warm.r, warm.g, warm.b).multiplyScalar(panel ? 1.3 * bright : 0);
+    CABIN_U.cabinLightColor.value[1].set(red.r, red.g, red.b).multiplyScalar(avionics ? 2.2 * bright : 0);
+    panelMat.emissive.setHex(panel ? 0xffb35c : 0x000000); panelMat.emissiveIntensity = 1.4;
+    radioMat.emissive.setHex(avionics ? 0xff3020 : 0x000000); radioMat.emissiveIntensity = 1.6;
+    lipMat.color.setHex(avionics ? 0xff3a22 : panel ? 0x5a4020 : 0x000000);
+    panelGlow.visible = !!panel; radioGlow2.visible = !!avionics;
+  }
+  return { group, set, uniforms: CABIN_U };
 }
 
 // a grid of points from f(u, v), u and v 0..1, with uv = (u, v)

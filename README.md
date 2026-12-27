@@ -114,16 +114,19 @@ connected it follows the real switches:
   with yellow tips. OFF stops it.
 - **Lights:** NAV lights the red left wingtip, green right wingtip and white tail light; BEACON flashes red on top of
   the tail; STROBE flashes white on the wingtips and tail; LANDING (in the left wing) shines a narrow, bright beam
-  far ahead; TAXI (on the nose gear leg) a wider, dimmer beam on the floor close ahead, and it folds away with the
-  gear; PANEL tints the canopy.
+  far ahead; TAXI (on the nose gear leg) a wider, dimmer pool of light on the floor just ahead of the nose wheel,
+  and it folds away with the gear; PANEL lights the cabin (seen through the clear canopy: two front seats, a rear
+  bench, the instrument panel and yokes) with warm light.
+- **AVIONICS MASTER:** the radio stack's displays glow red and spill a little red light onto the seats.
 - **PITOT HEAT:** the pitot tube under the left wing glows orange with heat shimmer.
 - **DE-ICE:** the wing and tail leading edges and the propeller roots glow blue, and the windshield turns blue-ish.
-- **COWL:** the two cowl flaps under the engine cover swing open or shut.
+- **COWL:** two cowl flaps on the lower back edge of the engine cover swing out about 34 degrees (open) or close flush.
 - **MASTER BAT, MASTER ALT, FUEL PUMP:** small boxes in the view's corner say battery on/off and its charge,
   alternator charging or not, fuel pump running or off.
 
-Plain-words labels sit over the 3D view next to each part, and the list under it says the same in words (on a phone
-the labels step aside and the list carries them). **Paint** picks one of the airplane's color schemes and
+A few plain-words labels sit over the 3D view where the picture alone isn't obvious (cowl flaps, nose and main
+wheels), and the list under it names every part and what it is doing (on a phone the labels step aside and the list
+carries them). Lights need MASTER BAT, like everything electric. **Paint** picks one of the airplane's color schemes and
 **Background** switches between a dim hangar and daylight. A browser without WebGL shows a one-line note and the word
 list instead. The 3D view uses [three.js](https://threejs.org/) (MIT license, copied unchanged into
 `demo/vendor/three.module.min.js`, release r170, with its license in `demo/vendor/three-LICENSE`); there is still no
@@ -552,7 +555,8 @@ and what you saw.
 ```sh
 npm test                                  # = node --test test/: library against the mock panels, no browser
 node test/browser-demo.mjs URL [shotsdir]  # demo page with Playwright: clicks and drags the pictures, checks the
-                                          # 3D view (SwiftShader WebGL: real pixels), paint, layout at 1440x760,
+                                          # 3D view (SwiftShader WebGL: real pixels for the cabin lights, taxi
+                                          # light and cowl flaps), paint, layout at 1440x760,
                                           # 1280x700 and phone width
 ```
 
