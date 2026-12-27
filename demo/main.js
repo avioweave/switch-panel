@@ -15,7 +15,7 @@
 import { SwitchPanels, createMockSwitchPanels, decodeInput, routeWords, STUCK_WORDS } from '../src/index.js';
 import { createAirplane, setSwitch, setMagneto, setGearLever, step, gearLights, readout } from './airplane.js';
 import { drawPicture, hitTest, nearestMagneto, gearAt, PICTURE_W, PICTURE_H } from './picture.js';
-import { partItems } from './parts.js';
+import { partItems, MAGNETO_HELP } from './parts.js';
 import { createDash } from './dash.js';
 
 const $ = (id) => document.getElementById(id);
@@ -399,6 +399,7 @@ if (view3d) {
   $('view3d').querySelector('.nogl').hidden = false;
 }
 const dash = createDash($('dash'));
+$('knobhelp').querySelector('p').textContent = MAGNETO_HELP;
 function tick() {
   step(plane, 0.05);
   dash(plane);
@@ -429,7 +430,7 @@ function tick() {
     const li = legend[i] || (legend[i] = $('partsList').appendChild(document.createElement('li')));
     const text = `<b>${name}</b>: <span class="state">${state}</span> <span class="why">${why}</span>`;
     if (li.innerHTML !== text) li.innerHTML = text;
-    li.classList.toggle('on', !/^off|^closed|^up|^still/.test(state));
+    li.classList.toggle('on', !/^off|^closed|^up|^still/i.test(state));
   });
 }
 setInterval(tick, 50);

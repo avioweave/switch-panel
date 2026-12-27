@@ -140,7 +140,19 @@ s = await page.evaluate(() => {
 check('3D view: no labels or pointers over the picture (only the dashboard), no paint or background pickers', s.tags === 0 && s.text === 0 && s.pickers === 0, JSON.stringify(s));
 check('3D view: one fixed look, the default paint (stripes) in the dim hangar', s.mode === 'dim' && s.pattern === 'stripes', JSON.stringify(s));
 s = await page.evaluate(() => ({ n: document.querySelectorAll('#partsList li').length, bat: document.querySelector('#partsList li').textContent }));
-check('word list: 15 plain-words lines, battery on', s.n === 15 && /Battery: on/.test(s.bat), JSON.stringify(s));
+check('word list: 16 plain-words lines, battery on', s.n === 16 && /Battery: on/.test(s.bat), JSON.stringify(s));
+s = await page.evaluate(() => {
+  const help = document.getElementById('knobhelp'), r = (e) => e.getBoundingClientRect();
+  const li = [...document.querySelectorAll('#partsList li')].find((l) => /^Magneto knob/.test(l.textContent));
+  return { summary: help.querySelector('summary').textContent, text: help.querySelector('p').textContent, item: li?.textContent || '', helpTop: Math.round(r(help).top), stageBottom: Math.round(r(document.querySelector('.stage .panels')).bottom) };
+});
+check('magneto knob explained under the panel picture and in the word list (L and R = the two magnetos)', /OFF, R, L, BOTH and START/.test(s.summary) && /left \(L\) and right \(R\)/.test(s.text) && /spark plug/.test(s.text) && /BOTH: normal flying/.test(s.text) && /^Magneto knob: BOTH \(both magnetos/.test(s.item) && s.helpTop < s.stageBottom, JSON.stringify({ ...s, text: s.text.slice(0, 60) }));
+await click('#preview', 'magneto', 'L');
+await wait(200);
+s = await page.evaluate(() => [...document.querySelectorAll('#partsList li')].find((l) => /^Magneto knob/.test(l.textContent)).textContent);
+check('word list follows the knob: L = left magneto only', /^Magneto knob: L \(left magneto only\)/.test(s), s.slice(0, 50));
+await click('#preview', 'magneto', 'BOTH');
+await wait(200);
 // the cabin: PANEL lights the seats warm; AVIONICS adds a red glow from the radio stack
 const cab0 = await region('cabin', 14);
 await click('#preview', 'switch', 'PANEL');
@@ -316,7 +328,7 @@ await page.goto(base + '?flat=1');
 await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
 await page.evaluate(() => demo.view3d?.stop());   // SwiftShader: draw only when a check asks (view())
 s = await page.evaluate(() => ({ note: !document.querySelector('#view3d .nogl').hidden, canvasShown: document.querySelector('#plane3d').getClientRects().length > 0, words: document.querySelectorAll('#partsList li').length, view: !!demo.view3d }));
-check('without WebGL: note shown, no 3D canvas, word list still there', s.note && !s.canvasShown && s.words === 15 && !s.view, JSON.stringify(s));
+check('without WebGL: note shown, no 3D canvas, word list still there', s.note && !s.canvasShown && s.words === 16 && !s.view, JSON.stringify(s));
 
 // ---- 2. ?mock=1: two pretend panels through Connect
 await page.goto(base + '?mock=1');
@@ -538,7 +550,7 @@ for (const [w, h] of [[1440, 760], [1280, 700]]) for (const q of ['', '?mock=1&p
   await pg.waitForFunction(() => window.demo, null, { timeout: 30000 });
   await pg.waitForTimeout(400);
   const r = await pg.evaluate(() => ({ labels: document.querySelectorAll('#view3d .tag, #view3d .labels').length, words: document.querySelectorAll('#partsList li').length, wide: document.documentElement.scrollWidth <= innerWidth + 1 }));
-  check('phone: no labels over the 3D view, the word list carries them, no sideways scrolling', r.labels === 0 && r.words === 15 && r.wide, JSON.stringify(r));
+  check('phone: no labels over the 3D view, the word list carries them, no sideways scrolling', r.labels === 0 && r.words === 16 && r.wide, JSON.stringify(r));
   await pg.screenshot({ path: `${out}/layout-phone.png`, fullPage: true });
   await pg.close();
 }

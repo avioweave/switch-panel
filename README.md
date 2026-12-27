@@ -111,7 +111,13 @@ connected it follows the real switches:
 - **Gear lever:** over the gear's three seconds of travel the gear doors open, the main wheels fold inward into the
   wings (they lie flat inside the wing, below its top skin) and the nose wheel folds back into the nose; the main
   doors close again behind them.
-- **Magneto knob:** START cranks the propeller slowly; once the engine runs, the propeller turns into a blurred disc
+- **Magneto knob:** what the letters mean, in plain words: the engine has two separate ignition systems called
+  magnetos, left (L) and right (R). Each one fires its own spark plug in every cylinder, so the engine keeps running
+  if one fails. OFF: both off (the engine stops). R or L: only that one works; pilots use this before flight to test
+  each one (the demo engine runs about 75 rpm slower on one). BOTH: normal flying. START: turns the starter motor. On
+  most airplanes the key springs back to BOTH when released; this panel's knob may stay on START, so turn it back to
+  BOTH yourself. The page says the same under the panel picture ("What do the knob's OFF, R, L, BOTH and START
+  mean?") and in the word list. In the 3D view, START cranks the propeller slowly; once the engine runs, the propeller turns into a blurred disc
   with yellow tips. OFF stops it.
 - **Lights:** NAV lights the red left wingtip, green right wingtip and white tail light; BEACON flashes red on top of
   the tail; STROBE flashes white on the wingtips and tail; LANDING (in the left wing) shines a narrow, bright beam

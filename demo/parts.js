@@ -2,6 +2,16 @@
 // for browsers without WebGL, where the word list is all there is). Pure: reads the pretend airplane only.
 import { outsideLights, hasPower, charging, cowlOpen } from './airplane.js';
 
+// the ignition (magneto) knob in plain words, for someone new to airplanes
+export const MAGNETO_HELP = 'The engine has two separate ignition systems called magnetos, left (L) and right (R). ' +
+  'Each one fires its own spark plug in every cylinder, so the engine keeps running if one fails. OFF: both off (the ' +
+  'engine stops). R or L: only that one works; pilots use this before flight to test each one (the engine slows a ' +
+  'little). BOTH: normal flying. START: turns the starter motor. On most airplanes the key springs back to BOTH when ' +
+  'released; this panel\'s knob may stay on START, so turn it back to BOTH yourself.';
+const MAGNETO_WORDS = {
+  OFF: 'OFF (both magnetos off)', R: 'R (right magneto only)', L: 'L (left magneto only)',
+  BOTH: 'BOTH (both magnetos, normal)', START: 'START (starter motor turning)',
+};
 const wheel = (v) => (v >= 1 ? 'down' : v <= 0 ? 'up (folded away)' : 'moving');
 
 /** [name, state, what it means] for each part. */
@@ -12,6 +22,7 @@ export function partItems(a) {
     ['Alternator', charging(a) ? 'charging the battery' : sw.ALT ? 'on, not charging (engine stopped)' : 'off', 'MASTER ALT. A generator the engine turns.'],
     ['Fuel pump', p && sw.FUEL ? 'running' : 'off', 'FUEL PUMP. Pushes fuel to the engine for starting.'],
     ['Propeller', a.running ? `turning, ${Math.round(a.rpm)} rpm` : a.rpm > 5 ? 'cranking (starter)' : 'still', 'Magneto knob: START cranks the engine, BOTH keeps it running, OFF stops it.'],
+    ['Magneto knob', MAGNETO_WORDS[a.magneto] || a.magneto, MAGNETO_HELP],
     ['Cowl flaps', cowlOpen(a) ? 'open' : 'closed', 'COWL. Two doors on the lower back edge of the engine cover: open, they swing out and let cooling air out.'],
     ['De-ice', p && sw.DE_ICE ? 'on' : 'off', 'DE-ICE. Keeps ice off the wing and tail edges and the propeller (they glow blue).'],
     ['Panel lights', L.panel ? 'on' : 'off', 'PANEL. Warm light on the instrument panel and the seats, seen through the canopy.'],

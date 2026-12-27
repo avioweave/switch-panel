@@ -83,7 +83,7 @@ export function createView3d(figure, { livery = {} } = {}) {
   }
 
   // ---- size and camera: frame the whole airplane whatever the canvas shape
-  const target = new THREE.Vector3(-0.85, 0.32, -0.75);   // low, so the airplane sits high in the frame above the dashboard
+  const target = new THREE.Vector3(-0.85, -0.25, -0.75);   // low, so the airplane sits high in the frame above the dashboard gauges
   const dir = new THREE.Vector3(-0.5, 0.30, -0.81).normalize();   // from the front left, a little above (into the cabin)
   function resize() {
     const w = canvas.clientWidth || 600, h = canvas.clientHeight || 340;
