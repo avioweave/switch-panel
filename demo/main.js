@@ -10,20 +10,21 @@
 //                               &fail=feature refuses only feature reports (output reports go through)
 //   index.html?mock=1&hang=once the pretend panel never answers its first light write (what a real panel did):
 //                               the card says it stopped answering and offers Reconnect (&hang=1: never answers)
+//   index.html?flat=1           acts as if the browser had no WebGL (no 3D view, the word list carries everything)
 // Without any panel the page shows a pretend panel ("preview") you can click, so it works everywhere.
 import { SwitchPanels, createMockSwitchPanels, decodeInput, routeWords, STUCK_WORDS } from '../src/index.js';
 import { createAirplane, setSwitch, setMagneto, setGearLever, step, gearLights, readout } from './airplane.js';
 import { drawPicture, hitTest, nearestMagneto, gearAt, PICTURE_W, PICTURE_H } from './picture.js';
-import { drawAirplane } from './airplane-view.js';
-import { drawSideView, sideItems } from './side-view.js';
+import { partItems } from './parts.js';
+import { LIVERY_PATTERNS, LIVERY_PALETTES } from './plane3d/livery.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const mockCount = params.has('mock') ? Math.max(1, Math.min(8, Number(params.get('panels')) || 2)) : 0;
 const hang = params.get('hang');
 const bus = mockCount ? createMockSwitchPanels(mockCount, { getFeature: params.get('read') === '0' ? 'none' : 'state', failFeature: !!params.get('fail'), failOutput: params.get('fail') === '1', hangFeature: hang === 'once' ? 'once' : !!hang }) : null;
-// Real panels: the page never asks for the feature report by itself (on a real panel that request failed and every
-// light write after it hung), and the first light write waits 300 ms. Pretend panels answer it like the sources say.
+// Real panels: no switch request at open (a real panel's first request never finished), the first light write waits
+// 300 ms. Pretend panels answer the request like the sources say (unless &read=0).
 const panels = new SwitchPanels(bus ? { hid: bus.hid, readOnOpen: params.get('read') !== '0' } : {});
 const plane = createAirplane();
 const canUseHid = !!bus || (SwitchPanels.support().hid && SwitchPanels.support().secure);
@@ -149,7 +150,7 @@ function addLab(container, panel, label) {
   box.className = 'lab';
   const route = panel.route || { how: 'feature', reportId: 0, bytes: 1, from: 'published sources' };
   const n0 = Math.max(1, Math.min(MAX_BYTES, route.bytes || 1));
-  box.innerHTML = `<summary>Gear light lab: send raw bytes, ask the panel, read back (find out why lights stay dark)</summary>
+  box.innerHTML = `<summary>Gear light lab: send raw bytes, ask the panel what it accepts</summary>
     <p class="hint">Normally the library sets the lights with <code>${route.how === 'output' ? 'sendReport' : 'sendFeatureReport'}(${route.reportId}, ${n0} byte${n0 > 1 ? 's' : ''})</code>
       (from the ${route.from}): byte 1 bits 01 02 04 = N L R green, 08 10 20 = N L R red (from the published sources). Here you can send any value
       and see whether the real lights change. "Last write" shows exactly what went out and what the browser answered.
@@ -167,7 +168,7 @@ function addLab(container, panel, label) {
          <button type="button" class="off" title="Every byte 00: all three lights off">All off</button>
          <button type="button" class="stop">Back to airplane</button></p>
       <p><button type="button" class="tryall" title="Tries each way below once with byte 1 (07 = all green if byte 1 is 00) and lists which ones the browser accepts">Try all ways</button>
-         <span class="hint">feature report id 0 with 1 byte, with 2 bytes [lights 00] and [00 lights], output report id 0 with 1 and 2 bytes (and the descriptor's own, if different). Stops at the first one that gets no answer. Watch the real lights after each.</span></p>
+         <span class="hint">feature report id 0 with 1 byte, with 2 bytes [lights 00] and [00 lights], output report id 0 with 1 and 2 bytes (and the descriptor's own, if different). Watch the real lights after each.</span></p>
       <pre class="tries"></pre>
     </fieldset>
     <fieldset class="group"><legend>Step one byte</legend>
@@ -382,9 +383,24 @@ const rows = readout(plane).map(([label]) => {
   $('systems').append(tr);
   return tr;
 });
-const planeCtx = $('airplane').getContext('2d');
-const sideCtx = $('side').getContext('2d');
 const legend = [];
+// the 3D view (three.js, loaded here so a browser without WebGL still gets everything else)
+let view3d = null;
+if (!params.has('flat')) {
+  try { view3d = (await import('./plane3d/scene.js')).createView3d($('view3d')); } catch (err) { console.warn('3D view not available:', err); }
+}
+if (view3d) {
+  view3d.sync(plane);
+  view3d.start();
+  LIVERY_PATTERNS.forEach((p) => $('pattern').append(new Option(p, p)));
+  LIVERY_PALETTES.forEach((p, i) => $('palette').append(new Option(p.name, i)));
+  const paint = () => view3d.setLivery({ pattern: $('pattern').value, colors: LIVERY_PALETTES[Number($('palette').value)] });
+  $('pattern').onchange = paint; $('palette').onchange = paint;
+  $('mode').onchange = () => view3d.setMode($('mode').value);
+} else {
+  $('view3d').classList.add('flat');
+  $('view3d').querySelector('.nogl').hidden = false;
+}
 function tick() {
   step(plane, 0.05);
   const lights = gearLights(plane);
@@ -394,13 +410,13 @@ function tick() {
     drawPicture(p.userData.ctx, { state: viewState(p), known: p.known, sure: overOf(p).switches, shown: p.shown });
     const hint = p.userData.card?.querySelector('.hint');
     if (hint) {
-      hint.textContent = p.userData.pretendClicks && p.known ? 'Pretend panel: click its switches, the magneto words or the gear lever (or drag the knob and the lever).'
-        : p.known ? 'Switch positions known: the picture follows the panel. Clicking the picture works the pretend airplane too; moving the real control takes over again.'
-        : 'Flip any switch once so the page learns where they all are (the panel only reports changes). Until then the picture shows “?”.';
+      hint.textContent = p.userData.pretendClicks && p.known ? 'Pretend panel: click its switches, the magneto words or the gear lever.'
+        : p.known ? 'The picture follows the panel. Clicking it works the airplane too, until the real control moves.'
+        : 'Flip any switch once so the page learns where they all are (until then the picture shows “?”).';
     }
     const card = p.userData.card || $('previewBox');
     const status = card.querySelector('.lightstatus');
-    if (status) status.textContent = lightWords(p, lights);
+    if (status) { const [text, bad] = lightWords(p, lights); if (status.textContent !== text) status.textContent = text; status.title = text + ' Green = wheel down and locked, red = moving, dark = wheel up.'; status.classList.toggle('bad', bad); }
     const stuck = card.querySelector('.stuckbox');
     if (stuck) stuck.hidden = !p.stuck;
     const last = p.userData.lab?.querySelector('.lastwrite');
@@ -410,28 +426,25 @@ function tick() {
     rows[i].children[1].textContent = value;
     rows[i].children[2].textContent = why;
   });
-  drawAirplane(planeCtx, plane);
-  drawSideView(sideCtx, plane);
-  sideItems(plane).forEach(([name, state, why], i) => {
-    const li = legend[i] || (legend[i] = $('sideLegend').appendChild(document.createElement('li')));
+  partItems(plane).forEach(([name, state, why], i) => {
+    const li = legend[i] || (legend[i] = $('partsList').appendChild(document.createElement('li')));
     const text = `<b>${name}</b>: <span class="state">${state}</span> <span class="why">${why}</span>`;
     if (li.innerHTML !== text) li.innerHTML = text;
-    li.classList.toggle('on', !/^off|^closed|^up/.test(state));
+    li.classList.toggle('on', !/^off|^closed|^up|^still/.test(state));
   });
 }
 setInterval(tick, 50);
 tick();
 
-// The demo's gear light rule in plain words, plus what really went to the panel, under each picture.
+// One short line under each picture: the gear lights and what really went to the panel. [text, isProblem]
 function lightWords(p, lights) {
-  if (p.stuck) return `⚠ ${STUCK_WORDS}`;
-  const what = p.raw ? 'Gear lights: the lab is sending its own bytes (click “Back to airplane” in the lab to stop).'
-    : !plane.switches.BAT ? 'Gear lights dark on purpose: the pretend airplane has no electricity. Flip MASTER BAT up to light them (green = wheel down and locked, red = moving, dark = wheel up).'
-    : `Gear lights (MASTER BAT is on): ${['nose', 'left', 'right'].map((w) => `${w[0].toUpperCase()} ${lights[w]}`).join(', ')}. Green = wheel down and locked, red = moving, dark = wheel up.`;
+  if (p.stuck) return [`⚠ ${STUCK_WORDS}`, true];
+  const what = p.raw ? 'Gear lights: the lab is sending its own bytes (“Back to airplane” stops it)'
+    : !plane.switches.BAT ? 'Gear lights dark: no electricity (MASTER BAT is off)'
+    : `Gear lights ${['nose', 'left', 'right'].map((w) => `${w[0].toUpperCase()} ${lights[w]}`).join(', ')} (MASTER BAT is on)`;
   const w = p.lastWrite;
-  const sent = !w ? ' Nothing sent to the panel yet.'
-    : w.ok ? ` Last sent to the panel: ${Array.from(w.bytes, h2).join(' ')}, accepted.` : ` ⚠ Last write FAILED: ${w.error}. Open the lab below for details.`;
-  return what + sent;
+  if (w && !w.ok) return [`${what} · ⚠ last write FAILED: ${w.error} (see the lab)`, true];
+  return [`${what} · ${!w ? 'nothing sent yet' : `last sent ${Array.from(w.bytes, h2).join(' ')}: accepted`}`, false];
 }
 
 function log(text) {
@@ -442,4 +455,4 @@ function log(text) {
 }
 
 // for tests and the browser console
-window.demo = { plane, panels, bus, preview, previewBus, tick, viewState, sideItems };
+window.demo = { plane, panels, bus, preview, previewBus, tick, viewState, partItems, view3d };

@@ -1,0 +1,25 @@
+// parts.js - every part the 3D view shows, as plain-words lines for the word list under it (and for phones, and
+// for browsers without WebGL, where the word list is all there is). Pure: reads the pretend airplane only.
+import { outsideLights, hasPower, charging, cowlOpen } from './airplane.js';
+
+const wheel = (v) => (v >= 1 ? 'down' : v <= 0 ? 'up (folded away)' : 'moving');
+
+/** [name, state, what it means] for each part. */
+export function partItems(a) {
+  const p = hasPower(a), sw = a.switches, L = outsideLights(a);
+  return [
+    ['Battery', p ? `on, ${Math.round(a.battery)}%` : 'off', 'MASTER BAT. Everything electric needs it.'],
+    ['Alternator', charging(a) ? 'charging the battery' : sw.ALT ? 'on, not charging (engine stopped)' : 'off', 'MASTER ALT. A generator the engine turns.'],
+    ['Fuel pump', p && sw.FUEL ? 'running' : 'off', 'FUEL PUMP. Pushes fuel to the engine for starting.'],
+    ['Propeller', a.running ? `turning, ${Math.round(a.rpm)} rpm` : a.rpm > 5 ? 'cranking (starter)' : 'still', 'Magneto knob: START cranks the engine, BOTH keeps it running, OFF stops it.'],
+    ['Cowl flaps', cowlOpen(a) ? 'open' : 'closed', 'COWL. Little doors under the engine cover: open lets cooling air out.'],
+    ['De-ice', p && sw.DE_ICE ? 'on' : 'off', 'DE-ICE. Keeps ice off the wing and tail edges and the propeller (they glow blue).'],
+    ['Pitot heat', p && sw.PITOT ? 'on' : 'off', 'PITOT HEAT. Warms the airspeed tube under the left wing (it glows orange).'],
+    ['Nav lights', p && sw.NAV ? 'on' : 'off', 'NAV. Red on the left wingtip, green on the right, white on the tail.'],
+    ['Beacon', p && sw.BEACON ? 'flashing' : 'off', 'BEACON. Red flash on top of the tail: "engine about to start".'],
+    ['Strobes', p && sw.STROBE ? 'flashing' : 'off', 'STROBE. Bright white flashes on the wingtips and tail so others see you.'],
+    ['Taxi light', L.taxi ? (a.gear.nose >= 1 ? 'on' : 'on, folded away with the nose gear') : 'off', 'TAXI. On the nose gear leg: a wide, dimmer beam on the ground close ahead. It folds away with the gear.'],
+    ['Landing light', L.landing ? 'on' : 'off', 'LANDING. In the left wing: a narrow, bright beam far ahead.'],
+    ['Wheels', `nose ${wheel(a.gear.nose)}, main ${wheel(Math.min(a.gear.left, a.gear.right))}`, 'Gear lever. About 3 seconds; needs the battery. The doors open, the legs swing, the doors close.'],
+  ];
+}

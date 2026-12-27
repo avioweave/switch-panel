@@ -5,14 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AvioWeave Switch Panel demo</title>
 <link rel="stylesheet" href="demo/style.css">
+<script type="importmap">{ "imports": { "three": "./demo/vendor/three.module.min.js" } }</script>
 </head>
 <body>
 <header>
   <h1>AvioWeave Switch Panel <small>demo</small></h1>
-  <p>A pretend airplane, switched on from a USB switch panel (USB 06A3:0D67, works with the Logitech G Flight Switch
-     Panel). The panel only reports where its switches are and lights the gear lights this page tells it to; the
-     airplane lives in the page. Try it like a pilot: MASTER BAT on, FUEL PUMP on, magneto knob to START, then back
-     to BOTH. Move the gear lever and watch the gear lights.</p>
+  <p class="lede">A USB flight switch panel (06A3:0D67) works a pretend airplane in this page. Try MASTER BAT, FUEL PUMP,
+     the magneto knob to START then BOTH, and the gear lever. <a href="#about">More about it</a></p>
 </header>
 
 <main>
@@ -21,38 +20,55 @@
     <button type="button" id="forgetAll" title="Disconnect every panel and make the browser forget them">Forget all panels</button>
     <span class="hint">Pick the panel in the browser's window. Two panels? Click Connect once per panel; Identify shows which is which.</span>
   </section>
-  <p id="noHid" hidden>This browser can't talk to USB HID devices, so only the pretend panel below works. To use a
-    real panel, open this page in <b>Chrome</b> or <b>Edge</b> on a computer (over https or localhost).</p>
+  <p id="noHid" hidden>This browser can't talk to USB HID devices, so only the pretend panel works. For a real panel use
+    <b>Chrome</b> or <b>Edge</b> on a computer (over https or localhost).</p>
 
-  <section id="panelList"></section>
-
-  <section id="previewBox" class="card">
-    <h3>Pretend panel <small>(click a switch, a magneto word or the gear lever; drag the knob or the lever)</small></h3>
-    <canvas id="preview" width="1000" height="330"></canvas>
-    <p class="lightstatus">&nbsp;</p>
-  </section>
-
-  <!-- the two airplane pictures sit side by side right under the panel, so all three are on screen together -->
-  <section class="views">
-    <figure class="side">
-      <figcaption>From the side <small>(gear, lights, battery, alternator, cowl flaps, fuel pump, de-ice, pitot heat)</small></figcaption>
-      <canvas id="side" width="760" height="360"></canvas>
+  <!-- the panel picture and the 3D airplane side by side, so both are on screen together without scrolling -->
+  <div class="stage">
+    <div class="panels">
+      <section id="panelList"></section>
+      <section id="previewBox" class="card">
+        <h3>Pretend panel <small>(click a switch, a magneto word or the gear lever; drag the knob or the lever)</small></h3>
+        <canvas id="preview" width="1000" height="330"></canvas>
+        <p class="lightstatus">&nbsp;</p>
+      </section>
+    </div>
+    <figure id="view3d" class="view3d">
+      <div class="viewport">
+        <canvas id="plane3d" aria-label="3D view of the pretend airplane"></canvas>
+        <div class="labels"><svg aria-hidden="true"></svg></div>
+        <div class="chips"></div>
+      </div>
+      <p class="nogl" hidden>This browser can't draw 3D (no WebGL), so the airplane isn't shown. The word list below
+        tells what every part is doing.</p>
+      <figcaption class="paint">
+        <label>Paint <select id="pattern"></select></label>
+        <select id="palette" aria-label="Paint colors"></select>
+        <label>Background <select id="mode"><option value="dim">dim hangar</option><option value="day">daylight</option></select></label>
+      </figcaption>
     </figure>
-    <figure class="plane">
-      <figcaption>From above</figcaption>
-      <canvas id="airplane" width="420" height="300"></canvas>
-    </figure>
-  </section>
+  </div>
 
   <section class="details">
-    <h3>What each part means</h3>
-    <ul id="sideLegend" class="legend"></ul>
+    <h3>What each part is doing</h3>
+    <ul id="partsList" class="legend"></ul>
     <table class="systems"><caption>Pretend airplane systems</caption><tbody id="systems"></tbody></table>
   </section>
 
   <section>
     <h3>Switch log</h3>
     <ul id="log" class="log"></ul>
+  </section>
+
+  <section id="about">
+    <h3>About this demo</h3>
+    <p>The panel only reports where its switches are and lights the gear lights this page tells it to; the airplane
+      lives in the page. Works with the Logitech G Flight Switch Panel. The airplane is a made-up single-engine low-wing
+      airplane with retractable gear, up on jacks in a hangar so its gear can swing. Try it like a pilot: MASTER BAT on
+      (three green gear lights), FUEL PUMP on, magneto knob to START, then back to BOTH. Move the gear lever and watch
+      the doors open, the wheels fold away and the gear lights go red, then dark. Every switch shows up on the 3D
+      airplane, in its labels or in the small boxes in its corner. The Paint menu tries the airplane's other color
+      schemes.</p>
   </section>
 </main>
 <script type="module" src="demo/main.js"></script>

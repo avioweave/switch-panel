@@ -55,12 +55,12 @@ Written for the Logitech G Saitek Pro Flight Switch Panel (retail name Saitek PZ
 945-000012), USB vendor 0x06a3, product 0x0d67. The panel this was tested with is labeled model **JU0023**. Logitech
 writes model numbers with a dash on its spec pages (the radio panel's spec page says J-U0010 while its label says
 JU0022); we have not found the switch panel's spec-page model number yet. If it differs, both are in use for the
-same USB id. One first test on a real panel so far; everything not listed in the table comes from
-public documentation and has only run against the pretend panels.
+same USB id. Tested on one real panel so far; everything not listed in the table comes from public documentation and
+has only run against the pretend panels.
 
 | System | Status |
 | --- | --- |
-| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); the gear lights did not light in this first test ("Failed to write the feature report."), cause pending. Later sessions: Chrome reads the panel's own descriptor as shown under "What the panel says about itself" (a 1-byte feature report, report id 0, six light bits). In one session the first light write right after connecting was accepted, the following request for the feature report failed ("Failed to receive the feature report."), and every light write after that got no answer; in others the very first write got no answer. Cause still pending (see "When the panel stops answering"). |
+| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); **Gear lights confirmed** (December 2026, through a USB-C hub, version 0.2.0): green at connect with the gear down, red while the gear travels up then off, red while it travels down then green; N green + N red together = yellow. Asking the panel for its feature report (Read back) made every later light write stop answering until a replug, so the library never asks by itself. See "Seen on a real panel" below. |
 | Windows + Chrome/Edge | Not yet tested on real hardware. |
 | Linux + Chrome (udev rule) | Not yet tested on real hardware. |
 
@@ -101,18 +101,53 @@ The page has a tiny pretend airplane, parked on jacks in a hangar so its gear ca
 pilot: MASTER BAT on (the gear lights go green: three wheels down and locked), FUEL PUMP on, magneto knob to START
 (the starter cranks, the engine starts), then back to BOTH. Try L and R to see the engine slow down a little. Move the
 gear lever up: the lights turn red while the wheels move, then go dark. Turn MASTER BAT off and the gear can't move
-and the lights stay dark. A table explains every system in plain words, and a picture of the airplane from above
-shows its lights (nav, beacon, strobes, taxi, landing, the glow of the panel lights), the propeller and the wheels.
+and the lights stay dark. A table explains every system in plain words.
 
-A **side view** of the airplane (a simple single-engine, low-wing propeller airplane, drawn for this demo) follows
-the same switches: the wheels fold up and come down over the gear's three seconds of travel; the nav lights (red
-on the left wingtip you see, white on the tail), the flashing red beacon on top, the white strobe flashes and the
-taxi and landing light beams; the cockpit glows with the panel lights; and small pictures show the battery (on/off
-with its charge), the alternator (a lightning bolt with power flowing to the battery while it charges), the cowl
-flaps (a little door under the engine cover, open or closed), the fuel pump (spinning, with fuel flowing to the
-engine), de-ice (blue wing edge and propeller) and pitot heat (the tube under the wing glows). Every item is
-labeled in plain words, and a list under the picture says the same in words (easier to read on a phone). With a
-real panel connected, it follows the real switches.
+Next to the panel picture is a **3D view** of the airplane, seen from the front left and a little above, so
+everything is in one view: a simple single-engine, low-wing propeller airplane with retractable landing gear, built
+from code for this demo (an original design, no copied model). It follows the same switches, so with a real panel
+connected it follows the real switches:
+
+- **Gear lever:** over the gear's three seconds of travel the gear doors open, the main wheels fold inward into the
+  wings and the nose wheel folds back into the nose; the main doors close again behind them.
+- **Magneto knob:** START cranks the propeller slowly; once the engine runs, the propeller turns into a blurred disc
+  with yellow tips. OFF stops it.
+- **Lights:** NAV lights the red left wingtip, green right wingtip and white tail light; BEACON flashes red on top of
+  the tail; STROBE flashes white on the wingtips and tail; LANDING (in the left wing) shines a narrow, bright beam
+  far ahead; TAXI (on the nose gear leg) a wider, dimmer beam on the floor close ahead, and it folds away with the
+  gear; PANEL tints the canopy.
+- **PITOT HEAT:** the pitot tube under the left wing glows orange with heat shimmer.
+- **DE-ICE:** the wing and tail leading edges and the propeller roots glow blue, and the windshield turns blue-ish.
+- **COWL:** the two cowl flaps under the engine cover swing open or shut.
+- **MASTER BAT, MASTER ALT, FUEL PUMP:** small boxes in the view's corner say battery on/off and its charge,
+  alternator charging or not, fuel pump running or off.
+
+Plain-words labels sit over the 3D view next to each part, and the list under it says the same in words (on a phone
+the labels step aside and the list carries them). **Paint** picks one of the airplane's color schemes and
+**Background** switches between a dim hangar and daylight. A browser without WebGL shows a one-line note and the word
+list instead. The 3D view uses [three.js](https://threejs.org/) (MIT license, copied unchanged into
+`demo/vendor/three.module.min.js`, release r170, with its license in `demo/vendor/three-LICENSE`); there is still no
+build step. The library itself (`src/`) has no dependencies.
+
+### The 3D airplane's paint (skin contract)
+
+`demo/plane3d/plane.js` builds the airplane with no page coupling, so other three.js apps can use it (map `three` in
+an import map): `buildRetractablePlane({ registration, pattern, colors, paint })`. Its paint follows the same skin
+contract as a sister project's sport plane, so the two airplanes can share skins:
+
+- `colors` = `{ base, primary, accent }` as `0xRRGGBB` numbers. Six palettes: red and navy (the default), blue and
+  gold, teal and ochre, brown and harvest gold, green and copper, charcoal and orange (`LIVERY_PALETTES` in
+  `demo/plane3d/livery.js`).
+- `pattern` = `'stripes'` (default), `'swoosh'`, `'two-tone'`, `'ribbon'` or `'chevron'`.
+- `registration`: a made-up 5-character mark like N0WRN (real US marks never start with 0).
+- The fuselage paint is one side-view texture, a 1024x256 canvas: u = 0 just behind the spinner to 1 at the tail
+  end, v = 0 at the keel to 1 at the top of the body's cross-section at that point. Every fuselage vertex gets its uv
+  from its rest position this way, so any texture drawn in that convention fits; both sides use it (the right side
+  shows it mirrored). Pass your own as `paint` (a texture or a canvas), or let `drawPaint` draw the pattern.
+- Wingtips, elevator and rudder take the primary color; swoosh also paints the fin; swoosh and two-tone paint the
+  spinner (the others leave it polished metal). The registration marks sit on both sides of the tail section between
+  the wing and the stabilizer, reading left to right from either side, in the darkest livery color that contrasts
+  with the base (brightness difference over 0.45, else navy `0x1d2a58`).
 A picture of each panel on the page mirrors its switches and its gear lights, laid out like the real panel (see
 "What it looks like" above): BOTH/ALL underlined, the three gear lights inside a triangle with cut-off tips, a line
 from the words LANDING GEAR down to it, and a line on the right joining GEAR UP to the lever.
@@ -214,6 +249,28 @@ panels.reconnect();                                // next visit: reopens allowe
 - Calling `setGearLights()` every frame is fine: one report travels at a time, the newest value wins, and a report
   identical to the last one is not sent again.
 
+### You decide how the gear lights look
+
+The library doesn't give the lights any meaning. Your program sets each of the three lights (N, L, R) to green, red,
+yellow (green and red together) or off, whenever it likes:
+
+```js
+panel.setGearLights({ nose: 'green', left: 'green', right: 'green' });   // all three at once
+panel.setGearLight('left', 'red');                                       // one light; the others keep their color
+panel.setGearLights('yellow');                                           // all three the same color
+panel.clear();                                                           // all off
+```
+
+- The demo copies a common real-world scheme: three green = each wheel down and locked, red = the gear is moving or
+  not where the lever says, all off = gear up (or no electricity).
+- Because each light is separate, you can copy other airplanes. For example, an airplane with a single gear light
+  can use only the nose light and show just yellow (amber) and green on it; some airplanes use amber for "gear up" or
+  "gear moving". Or make your own signals, such as a warning color or a blink pattern (call `setGearLights` from a
+  timer; repeated identical calls cost nothing).
+- The demo blinks yellow only for **Identify**: with more than one switch panel connected, `panel.identify()` blinks
+  that panel's number (panel 1 = the nose light, panel 2 = nose and left, panel 3 and up = all three) so you can tell
+  which real panel goes with which card on the page.
+
 ### When the panel stops answering
 
 Chrome handles one request per HID device at a time. If a light write never finishes, every later write (and any
@@ -222,10 +279,10 @@ request is still pending. So after a write gets no answer the library stops send
 `stuck` and logs it. The demo's card then says "The panel stopped answering. Unplug it and plug it back in, then click
 Reconnect." and shows a **Reconnect** button (`panel.reconnect()`: close, open, wait 300 ms, one light write).
 
-What the library does to avoid it, from what a real panel did (this is not a confirmed fix):
-- It never asks the panel for its feature report by itself (`readOnOpen` is `false`; in one session that request
-  failed and every light write after it hung).
-- It waits 300 ms after opening before the first light write (in another session the write sent right at open never
+What the library does about it (with these, the gear lights work on the real panel, see "Seen on a real panel"):
+- It never asks the panel for its feature report by itself (`readOnOpen` is `false`): on the real panel that request
+  failed and every light write after it hung until a replug.
+- It waits 300 ms after opening before the first light write (an early version's write sent right at open never
   finished).
 - One write at a time, exactly the descriptor's size: 1 byte, bits 6-7 always 0.
 - `createMockSwitchPanels(n, opts)`: pretend panels for tests (`flip`, `setMagneto`, `setGear`, `raw`, `isOn`,
@@ -343,27 +400,40 @@ every report carries every control.
 
 | Bit (mask) | Light | Sources |
 | --- | --- | --- |
-| 0 (`0x01`) | nose, green | fpanels, xplane |
-| 1 (`0x02`) | left, green | fpanels, xplane |
-| 2 (`0x04`) | right, green | fpanels, xplane |
-| 3 (`0x08`) | nose, red | fpanels, xplane |
-| 4 (`0x10`) | left, red | fpanels, xplane |
-| 5 (`0x20`) | right, red | fpanels, xplane |
-| 6-7 | not used | fpanels |
+| 0 (`0x01`) | nose, green | fpanels, xplane; seen on a real panel (`07` = all three green) |
+| 1 (`0x02`) | left, green | fpanels, xplane; seen on a real panel |
+| 2 (`0x04`) | right, green | fpanels, xplane; seen on a real panel |
+| 3 (`0x08`) | nose, red | fpanels, xplane; seen on a real panel (lab bit button, and during gear travel) |
+| 4 (`0x10`) | left, red | fpanels, xplane; seen on a real panel during gear travel |
+| 5 (`0x20`) | right, red | fpanels, xplane; seen on a real panel during gear travel |
+| 6-7 | not used | fpanels; the real panel's descriptor calls them padding |
 
-Green and red together (for example `0x09` for the nose) look yellow (fpanels) or orange (xplane). In WebHID the
+Green and red together (for example `0x09` for the nose) look yellow (fpanels; seen on a real panel) or orange
+(xplane). In WebHID the
 write is `device.sendFeatureReport(0, oneByte)` per the sources. The library sizes the write from the panel's own HID
 report descriptor (`HIDDevice.collections`, nested collections too; see `panel.route`): it uses the declared feature
 report's **report id** and its size (item bits rounded up to whole bytes, padded with zeros). If the descriptor
 declares no feature report but an output report, it uses `sendReport` with that report's id and size instead and
-says so in its log. Only with no descriptor at all does it fall back to report id 0, 1 byte. No public source shows
-the panel's HID report descriptor, so the pretend panels assume a plain 3-byte input report and a 1-byte feature
-report, both with report id 0.
+says so in its log. Only with no descriptor at all does it fall back to report id 0, 1 byte. On the real panel the
+descriptor declares a 1-byte feature report with report id 0 (see "What the panel says about itself"), so the
+library sends exactly that, and the pretend panels answer with the same descriptor.
 
-Seen on a real panel (first test, macOS + Chrome): the gear lights did not light, and the demo's log showed
-"Could not set the gear lights (Failed to write the feature report.)". Before this version the library looked only
-for a feature report with report id 0 and otherwise sent 1 byte with id 0; it now follows whatever the descriptor
-declares. Why the write was refused is not known yet: the demo's gear light lab (below) is there to find out.
+### Seen on a real panel: the gear lights
+
+Model JU0023, macOS + Chrome, plugged in through a USB-C hub, library version 0.2.0:
+
+- The gear lights work with `sendFeatureReport(0, [lights])`, one byte, the descriptor's own form: green at connect
+  with the gear down; gear up: red while it travels, then off; gear down: red, then green when done. N green and N red
+  together show yellow.
+- The lights are very bright. There is no brightness control: the feature report holds only the six on/off bits.
+- "Try all ways" on a fresh connection with byte `07`: `sendFeatureReport(0, [07])` (1 byte) was accepted in 3 ms.
+  Feature reports `[07 00]` and `[00 07]` (2 bytes) and `sendReport(0, [07])` and `sendReport(0, [07 00])` were each
+  refused at once with `NotAllowedError`. Those refused writes did not stall the panel; later writes kept working.
+- Asking for the feature report (`receiveFeatureReport(0)`, the lab's Read back) failed with "Failed to receive the
+  feature report." and made every later light write stop answering until the panel was unplugged and plugged back
+  in. That is the only thing seen to stall it, and why the library never reads the feature report by itself.
+- Earlier versions asked for the feature report right after connecting and wrote the first light byte right at
+  open; that is what made the lights look broken in the first tests.
 
 **Get feature** (panel → computer, on request): xplane's table says it returns the three input bytes above. The
 library asks only when told to (`readOnOpen: true` or `readState()`), uses the answer only behind the check described
@@ -410,10 +480,8 @@ always 0, as the sources said. The pretend panel answers with this same descript
 
 ### Not confirmed yet (needs the real panel)
 
-- Why the gear light writes fail or hang on the real panel, when the descriptor says exactly what the library sends
-  (`sendFeatureReport(0, 1 byte)`); 12- and 22-byte feature writes work for the sister multi and radio panels on the
-  same Mac. Waiting for the lab's **Send once now**, **Try all ways** and **Copy report** results on a fresh connection.
-- Whether `receiveFeatureReport(0)` returns the switch positions (on the real panel it failed so far).
+- Whether `receiveFeatureReport(0)` ever returns the switch positions (on the real panel it failed and stalled the
+  light writes, so the library doesn't ask).
 - Whether the panel sends a report by itself when it is opened (the library does not rely on it).
 - The gear lever direction described above.
 - Logitech's spec-page model number for this panel (the tested panel's label says JU0023).
@@ -455,18 +523,18 @@ and what you saw.
 3. Look at the card's picture before touching anything. It shows "?" with "Flip any switch once…" (the page no
    longer asks the panel where its switches are, see "When the panel stops answering").
 4. Flip MASTER BAT up. The picture's MASTER BAT goes to ON and every other switch, the knob and the lever match the
-   real panel. The three real gear lights turn green if the lever is down.
+   real panel. The three real gear lights turn green if the lever is down (confirmed on the real panel).
 5. Flip each of the other 12 switches up and down once. Each one moves in the picture and appears in the Switch log.
    Write down any switch that moves the wrong picture switch.
 6. Turn the magneto knob through OFF, R, L, BOTH, START (the order printed on the panel) and back. The picture's pointer follows. Note whether the
    real knob springs back from START by itself.
 7. Move the gear lever up. In the picture the lever goes up; the real lights turn red for about 3 seconds, then go
-   dark. Move it down: red, then three green. If the picture's lever goes the opposite way, note it (the fix is
-   `reverseGear`).
+   dark. Move it down: red, then three green (confirmed on the real panel). If the picture's lever goes the opposite
+   way, note it (the fix is `reverseGear`).
 8. Flip MASTER BAT off. The real gear lights go dark. Move the lever: the lights stay dark. Flip MASTER BAT on: the
    gear catches up (red, then green or dark).
-9. Click **Identify**. The real nose light blinks yellow (green and red together) for 3 seconds, then the lights go
-   back to what they were. Say whether it looks yellow or orange.
+9. Click **Identify**. The real nose light blinks yellow (green and red together; yellow confirmed on the real panel)
+   for 3 seconds, then the lights go back to what they were.
 10. Reload the page. The panel reconnects without a click; check step 3's question again.
 11. Click **Disconnect & forget**. The card disappears; clicking Connect panel shows the chooser again.
 12. Optional: open the browser console and run `demo.panels.panels[0]` after connecting; `known` and `route`
@@ -474,20 +542,21 @@ and what you saw.
 13. Click NAV. on the card's picture. The picture's NAV switch goes up and the pretend airplane's nav lights come on,
     but the real switch stays where it is. Now flip the real NAV switch up and down: the picture follows the real
     switch again.
-14. Gear lights still dark, or the card says the panel stopped answering? Forget the panel, unplug it, plug it back
-    in, reload, connect, and before anything else open the card's **Gear light lab** and click **Send once now**
-    (one single write; it says OK, the error, or no answer). Then **Try all ways** (it stops at the first try that
-    gets no answer, and refuses to start while a write is stuck; the 1-byte feature report is the descriptor's form,
-    the other forms are only for comparison and are expected to be refused), watch the real lights, and click **Copy report** and paste the text into your message. Avoid
-    **Read back** unless asked: on one real panel it stopped the lights until a reconnect.
+14. If the card ever says the panel stopped answering: unplug it, plug it back in and click **Reconnect**. The
+    **Gear light lab** has **Send once now** (one single write; it says OK, the error, or no answer) and **Try all
+    ways** (the 1-byte feature report is the descriptor's form; the other forms are only for comparison and are
+    refused). Avoid **Read back**: on the real panel it stopped the lights until a replug.
 
 ## Tests
 
 ```sh
 npm test                                  # = node --test test/: library against the mock panels, no browser
-node test/browser-demo.mjs URL [shotsdir]  # demo page with Playwright: clicks and drags the pictures
+node test/browser-demo.mjs URL [shotsdir]  # demo page with Playwright: clicks and drags the pictures, checks the
+                                          # 3D view (SwiftShader WebGL: real pixels), paint, layout at 1440x760,
+                                          # 1280x700 and phone width
 ```
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The demo includes three.js (r170, MIT license, Copyright 2010-2024 three.js authors),
+unchanged, in `demo/vendor/` with its license file.
