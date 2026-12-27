@@ -385,8 +385,8 @@ position.
 | 1 | 3 (`0x08`) | TAXI light | fpanels, xplane |
 | 1 | 4 (`0x10`) | LANDING light | fpanels, xplane |
 | 1 | 5 (`0x20`) | magneto OFF | fpanels, xplane |
-| 1 | 6 (`0x40`) | magneto L | seen on a real panel (fpanels and xplane say R) |
-| 1 | 7 (`0x80`) | magneto R | seen on a real panel (fpanels and xplane say L) |
+| 1 | 6 (`0x40`) | magneto R | fpanels, xplane; matches the printed order OFF, R, L (seen on a real panel) |
+| 1 | 7 (`0x80`) | magneto L | fpanels, xplane; matches the printed order OFF, R, L (seen on a real panel) |
 | 2 | 0 (`0x01`) | magneto BOTH (xplane: "BOTH/ALL") | fpanels, xplane |
 | 2 | 1 (`0x02`) | magneto START | fpanels, xplane |
 | 2 | 2 (`0x04`) | gear lever UP | fpanels, xplane main table (its second table says DOWN) |
