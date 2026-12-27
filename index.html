@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AvioWeave Switch Panel demo</title>
+<link rel="stylesheet" href="demo/style.css">
+</head>
+<body>
+<header>
+  <h1>AvioWeave Switch Panel <small>demo</small></h1>
+  <p>A pretend airplane, switched on from a USB switch panel (USB 06A3:0D67, works with the Logitech G Flight Switch
+     Panel). The panel only reports where its switches are and lights the gear lights this page tells it to; the
+     airplane lives in the page. Try it like a pilot: MASTER BAT on, FUEL PUMP on, magneto knob to START, then back
+     to BOTH. Move the gear lever and watch the gear lights.</p>
+</header>
+
+<main>
+  <section id="connectBox" hidden>
+    <button type="button" id="connect">Connect panel</button>
+    <button type="button" id="forgetAll" title="Disconnect every panel and make the browser forget them">Forget all panels</button>
+    <span class="hint">Pick the panel in the browser's window. Two panels? Click Connect once per panel; Identify shows which is which.</span>
+  </section>
+  <p id="noHid" hidden>This browser can't talk to USB HID devices, so only the pretend panel below works. To use a
+    real panel, open this page in <b>Chrome</b> or <b>Edge</b> on a computer (over https or localhost).</p>
+
+  <section id="panelList"></section>
+
+  <section id="previewBox" class="card">
+    <h3>Pretend panel <small>(click it: switches, the magneto words, the top or bottom of the gear lever)</small></h3>
+    <canvas id="preview" width="1000" height="300"></canvas>
+  </section>
+
+  <section class="plane">
+    <canvas id="airplane" width="420" height="300"></canvas>
+    <table class="systems"><caption>Pretend airplane systems</caption><tbody id="systems"></tbody></table>
+  </section>
+
+  <section>
+    <h3>Switch log</h3>
+    <ul id="log" class="log"></ul>
+  </section>
+</main>
+<script type="module" src="demo/main.js"></script>
+</body>
+</html>

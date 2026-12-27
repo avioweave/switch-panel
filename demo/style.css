@@ -1,0 +1,18 @@
+body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: #0d1117; color: #e6edf3; }
+header, main { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+h1 small, h3 small { color: #8b949e; font-weight: 400; }
+button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #3a4048; background: #21262d; color: #e6edf3; cursor: pointer; }
+button:hover { background: #30363d; }
+#connect { background: #ffd166; color: #000; border-color: #ffd166; font-weight: 700; }
+.hint { color: #8b949e; font-size: 13px; }
+.card { margin: 14px 0; padding: 10px 12px; border: 1px solid #30363d; border-radius: 10px; background: #0f141a; }
+.card h3 { display: inline-block; margin: 0 8px 6px 0; }
+canvas { display: block; width: 100%; max-width: 1000px; height: auto; touch-action: none; }
+.plane { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.plane canvas { width: 420px; max-width: 100%; border-radius: 10px; }
+.systems { flex: 1; min-width: 320px; border-collapse: collapse; font-size: 13px; }
+.systems caption { text-align: left; font-weight: 700; padding-bottom: 4px; }
+.systems th { text-align: left; color: #c9d1d9; padding: 3px 8px 3px 0; white-space: nowrap; vertical-align: top; }
+.systems .value { font-family: ui-monospace, monospace; padding: 3px 8px; vertical-align: top; }
+.systems .why { color: #8b949e; padding: 3px 0; }
+.log { font-family: ui-monospace, monospace; font-size: 13px; color: #c9d1d9; padding-left: 18px; }
