@@ -39,10 +39,10 @@ export const SWITCHES = {
 };
 export const SWITCH_NAMES = Object.keys(SWITCHES);
 
-// The five-position magneto (ignition) knob, left to right as printed (OFF, L, R, BOTH/ALL, START): exactly one bit
-// is set while it rests on a position. Both sources list 0x40 = R and 0x80 = L, but seen on a real panel: the
-// sources' R/L bit order is reversed (knob on L sent 0x40), so the library follows the real panel.
-export const MAGNETO = { OFF: [1, 0x20], L: [1, 0x40], R: [1, 0x80], BOTH: [2, 0x01], START: [2, 0x02] };
+// The five-position magneto (ignition) knob, left to right as printed (OFF, R, L, BOTH/ALL, START; seen on a real
+// panel): exactly one bit is set while it rests on a position. 0x40 = R and 0x80 = L (fpanels, saitek-plugin-xplane);
+// the bits run in the same left-to-right order as the printed labels.
+export const MAGNETO = { OFF: [1, 0x20], R: [1, 0x40], L: [1, 0x80], BOTH: [2, 0x01], START: [2, 0x02] };
 export const MAGNETO_POSITIONS = Object.keys(MAGNETO);
 
 // The landing gear lever. fpanels and the main table of saitek-plugin-xplane: 0x04 = UP, 0x08 = DOWN. A second

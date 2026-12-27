@@ -22,10 +22,10 @@ test('every input bit decodes to the right control', () => {
     BAT: [0, 0x01], ALT: [0, 0x02], AVIONICS: [0, 0x04], FUEL: [0, 0x08], DE_ICE: [0, 0x10], PITOT: [0, 0x20],
     COWL: [0, 0x40], PANEL: [0, 0x80], BEACON: [1, 0x01], NAV: [1, 0x02], STROBE: [1, 0x04], TAXI: [1, 0x08], LANDING: [1, 0x10],
   });
-  // seen on a real panel: knob on L sends 0x40, R sends 0x80 (the published sources say the opposite)
-  assert.deepEqual(MAGNETO, { OFF: [1, 0x20], L: [1, 0x40], R: [1, 0x80], BOTH: [2, 0x01], START: [2, 0x02] });
-  assert.equal(decodeInput([0, 0x40, 0x08]).magneto, 'L');
-  assert.equal(decodeInput([0, 0x80, 0x08]).magneto, 'R');
+  // the real panel prints OFF, R, L, BOTH/ALL, START; 0x40 = R, 0x80 = L (both sources)
+  assert.deepEqual(MAGNETO, { OFF: [1, 0x20], R: [1, 0x40], L: [1, 0x80], BOTH: [2, 0x01], START: [2, 0x02] });
+  assert.equal(decodeInput([0, 0x40, 0x08]).magneto, 'R');
+  assert.equal(decodeInput([0, 0x80, 0x08]).magneto, 'L');
   assert.deepEqual(GEAR, { UP: [2, 0x04], DOWN: [2, 0x08] });
   assert.equal(SWITCH_NAMES.length, 13);                                 // "thirteen two position switches" (fpanels)
   for (const n of SWITCH_NAMES) {

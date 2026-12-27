@@ -2,7 +2,7 @@
 // lights were last sent. Not to scale, but laid out like the diagram in the panel's printed user manual:
 //
 //   - the magneto (ignition) knob at the upper left, its positions printed in an arc above it, left to right:
-//     OFF, L, R, BOTH/ALL, START (seen on a real panel: L is bit 0x40 and R 0x80, the reverse of the published sources)
+//     OFF, R, L, BOTH/ALL, START (seen on a real panel)
 //   - top row: MASTER BAT. and ALT. side by side in one frame, then AVIONICS MASTER, FUEL PUMP, DE-ICE, PITOT HEAT,
 //     each with "ON" printed above it
 //   - bottom row: COWL on its own at the left ("CLOSE" printed above it), then the word LIGHTS written top to bottom,
@@ -32,7 +32,7 @@ const COL = { x0: 380, gap: 80, w: 54 };                    // switch columns (c
 const ROW = { top: 30, bottom: 182, h: 120 };               // each row: word above, switch body, name below
 const COWL_X = 255;                                         // COWL's column center
 const KNOB = { x: 135, y: 150, r: 50, labelR: 88 };
-const MAG_ANGLES = { OFF: 205, L: 237, R: 270, BOTH: 303, START: 335 };   // degrees, screen coordinates (270 = up)
+const MAG_ANGLES = { OFF: 205, R: 237, L: 270, BOTH: 303, START: 335 };   // degrees, screen coordinates (270 = up)
 const MAG_TEXT = { BOTH: 'BOTH/ALL' };
 const LIGHTS = { nose: [858, 140], left: [832, 190], right: [884, 190], r: 15 };
 const LIGHT_FRAME = { top: 96, left: 790, right: 926, bottom: 218 };   // the printed triangle around the lights

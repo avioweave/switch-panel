@@ -13,8 +13,8 @@ test('picture: clicking the middle of each drawn control operates that control',
   assert.equal(hitTest(5, 5), null);
 });
 
-test('picture: the knob reads OFF, L, R, BOTH, START from left to right, like the printed panel', () => {
-  const xs = ['OFF', 'L', 'R', 'BOTH', 'START'].map((p) => controlPoint('magneto', p)[0]);
+test('picture: the knob reads OFF, R, L, BOTH, START from left to right, like the printed panel', () => {
+  const xs = ['OFF', 'R', 'L', 'BOTH', 'START'].map((p) => controlPoint('magneto', p)[0]);
   assert.deepEqual([...xs].sort((a, b) => a - b), xs);
   for (const p of MAGNETO_POSITIONS) assert.equal(nearestMagneto(...controlPoint('magneto', p)), p);
   assert.equal(nearestMagneto(...controlPoint('knob')), null);   // the very middle points nowhere

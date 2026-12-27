@@ -32,14 +32,21 @@
     <p class="lightstatus">&nbsp;</p>
   </section>
 
-  <section class="side">
-    <h3>The pretend airplane from the side <small>(follows the switches: gear, lights, battery, alternator, cowl flaps, fuel pump, de-ice, pitot heat)</small></h3>
-    <canvas id="side" width="760" height="360"></canvas>
-    <ul id="sideLegend" class="legend"></ul>
+  <!-- the two airplane pictures sit side by side right under the panel, so all three are on screen together -->
+  <section class="views">
+    <figure class="side">
+      <figcaption>From the side <small>(gear, lights, battery, alternator, cowl flaps, fuel pump, de-ice, pitot heat)</small></figcaption>
+      <canvas id="side" width="760" height="360"></canvas>
+    </figure>
+    <figure class="plane">
+      <figcaption>From above</figcaption>
+      <canvas id="airplane" width="420" height="300"></canvas>
+    </figure>
   </section>
 
-  <section class="plane">
-    <canvas id="airplane" width="420" height="300"></canvas>
+  <section class="details">
+    <h3>What each part means</h3>
+    <ul id="sideLegend" class="legend"></ul>
     <table class="systems"><caption>Pretend airplane systems</caption><tbody id="systems"></tbody></table>
   </section>
 

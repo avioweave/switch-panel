@@ -224,15 +224,15 @@ await wait(200);
 s = await page.evaluate(() => ({ nav: demo.plane.switches.NAV, mag: demo.plane.magneto, lever: demo.plane.lever, view: demo.viewState(demo.panels.panels[0]) }));
 check('hardware moves override the on-screen settings', !s.nav && s.mag === 'BOTH' && s.lever === 'down' && !s.view.switches.NAV && s.view.magneto === 'BOTH' && s.view.gear === 'down', JSON.stringify(s));
 check('real-style picture: NAV drawn down again', !(await leverUp('NAV')));
-// seen on a real panel: byte 1 0x40 = knob on L, 0x80 = R (the published sources say the opposite)
+// byte 1 0x40 = knob on R, 0x80 = L (sources); the real panel prints OFF, R, L, BOTH/ALL, START
 await page.evaluate(() => demo.bus.panels[0].raw([0x00, 0x40, 0x08]));
 await wait(100);
 s = await page.evaluate(() => ({ plane: demo.plane.magneto, view: demo.viewState(demo.panels.panels[0]).magneto }));
-check('real panel byte 0x40 = knob on L (page shows L)', s.plane === 'L' && s.view === 'L', JSON.stringify(s));
+check('real panel byte 0x40 = knob on R (page shows R)', s.plane === 'R' && s.view === 'R', JSON.stringify(s));
 await page.evaluate(() => demo.bus.panels[0].raw([0x00, 0x80, 0x08]));
 await wait(100);
 s = await page.evaluate(() => demo.plane.magneto);
-check('real panel byte 0x80 = knob on R', s === 'R', s);
+check('real panel byte 0x80 = knob on L', s === 'L', s);
 
 // ---- 2c. ?mock=1&fail=1: every light write fails; the card and the lab say so with the browser's error text
 await page.goto(base + '?mock=1&panels=1&fail=1');

@@ -35,7 +35,7 @@ This is what the publicly available documentation and open-source projects show 
 not reverse engineer the manufacturer's driver or software.
 
 **What it looks like** (from the diagram in the panel's printed user manual): a wide, flat box. At the upper left
-sits the round magneto knob, with its five positions printed in an arc above it, left to right: OFF, L, R, BOTH/ALL,
+sits the round magneto knob, with its five positions printed in an arc above it, left to right: OFF, R, L, BOTH/ALL,
 START. To its right is the top row of six switches, each with ON printed above it: MASTER BAT. and ALT. side by
 side inside one frame labeled MASTER, then AVIONICS MASTER, FUEL PUMP, DE-ICE and PITOT HEAT. The bottom row starts
 with COWL on its own, just right of the knob, with CLOSE printed above it; then the word LIGHTS written top to
@@ -60,7 +60,7 @@ public documentation and has only run against the pretend panels.
 
 | System | Status |
 | --- | --- |
-| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the magneto knob's L and R came in swapped compared with the published sources (fixed); the gear lights did not light in this first test ("Failed to write the feature report."), cause pending. |
+| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); the gear lights did not light in this first test ("Failed to write the feature report."), cause pending. |
 | Windows + Chrome/Edge | Not yet tested on real hardware. |
 | Linux + Chrome (udev rule) | Not yet tested on real hardware. |
 
@@ -85,7 +85,7 @@ pretend airplane imitates.
 | STROBE | `STROBE` | Very bright white flashes on the wingtips, so other airplanes see you. Usually on while on the runway and in the air. |
 | TAXI | `TAXI` | A light pointed down and ahead, for driving around on the ground at night (moving on the ground is called taxiing). |
 | LANDING | `LANDING` | A bright light pointed forward for takeoff and landing; also makes the airplane easier to spot. |
-| Magneto knob OFF / L / R / BOTH/ALL / START (printed left to right) | `magneto`: `'OFF'`, `'L'`, `'R'`, `'BOTH'`, `'START'` | The ignition. A magneto is a small generator, turned by the engine itself, that makes the sparks for the spark plugs. Airplane engines have two (left and right) so one can fail safely. R or L runs on one magneto (pilots check each before flight; the engine slows down a little), BOTH is normal, START also turns the electric starter motor. Because magnetos need no battery, turning MASTER BAT off does **not** stop the engine: only OFF does. In most real airplanes the key springs back from START to BOTH; on this panel one reviewer reports the knob does **not** spring back, so your page should treat "still on START" as "starter still running". |
+| Magneto knob OFF / R / L / BOTH/ALL / START (printed left to right) | `magneto`: `'OFF'`, `'R'`, `'L'`, `'BOTH'`, `'START'` | The ignition. A magneto is a small generator, turned by the engine itself, that makes the sparks for the spark plugs. Airplane engines have two (left and right) so one can fail safely. R or L runs on one magneto (pilots check each before flight; the engine slows down a little), BOTH is normal, START also turns the electric starter motor. Because magnetos need no battery, turning MASTER BAT off does **not** stop the engine: only OFF does. In most real airplanes the key springs back from START to BOTH; on this panel one reviewer reports the knob does **not** spring back, so your page should treat "still on START" as "starter still running". |
 | Landing gear lever UP / DOWN | `gear`: `'up'`, `'down'` | Raises or lowers the wheels. Airplanes with retractable gear fold the wheels away in flight to fly faster. The handle is usually shaped like a little wheel so pilots can find it by touch. |
 | Three gear lights (N, L, R) | `nose`, `left`, `right` | One light per wheel: nose wheel, left main wheel, right main wheel. The usual meaning: **green** = that wheel is down and locked (safe to land), **red** = it is moving or not where the lever says (in transit or unsafe), **dark** = it is up and stowed. "Three green" is the phrase pilots say before landing. With no electricity the lights are dark too. |
 
@@ -357,9 +357,8 @@ library uses that only behind the check described in "Where the switches are whe
   `reverseGear` swaps it.
 - **COWL meaning:** xplane names the bit "COWL CLOSE" and the user manual's diagram prints CLOSE above the switch, so
   up = cowl flaps closed; fpanels only says "COWL". The library reports the bit as it is (`COWL: true` = switch up).
-- **Magneto L and R:** fpanels and xplane both list `0x40` = R and `0x80` = L. Seen on a real panel: the sources'
-  R/L bit order is reversed (the knob on L sent `0x40`), so the library follows the real panel. The panel prints
-  OFF, L, R, BOTH/ALL, START from left to right, which now matches the bit order too.
+- **Magneto R and L:** fpanels and xplane both list `0x40` = R and `0x80` = L. The real panel prints OFF, R, L,
+  BOTH/ALL, START from left to right (seen on a real panel), the same order as the bits.
 - **Yellow or orange:** just a name for green + red together.
 - **START springs back?** Not in any protocol source. One Amazon reviewer of the PZ55 says the knob does not spring
   back from START; the library simply reports START for as long as the knob is there.
@@ -416,7 +415,7 @@ and what you saw.
    real panel. The three real gear lights turn green if the lever is down.
 5. Flip each of the other 12 switches up and down once. Each one moves in the picture and appears in the Switch log.
    Write down any switch that moves the wrong picture switch.
-6. Turn the magneto knob through OFF, L, R, BOTH, START (the order printed on the panel) and back. The picture's pointer follows. Note whether the
+6. Turn the magneto knob through OFF, R, L, BOTH, START (the order printed on the panel) and back. The picture's pointer follows. Note whether the
    real knob springs back from START by itself.
 7. Move the gear lever up. In the picture the lever goes up; the real lights turn red for about 3 seconds, then go
    dark. Move it down: red, then three green. If the picture's lever goes the opposite way, note it (the fix is
