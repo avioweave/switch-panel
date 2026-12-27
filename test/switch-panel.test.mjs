@@ -22,7 +22,10 @@ test('every input bit decodes to the right control', () => {
     BAT: [0, 0x01], ALT: [0, 0x02], AVIONICS: [0, 0x04], FUEL: [0, 0x08], DE_ICE: [0, 0x10], PITOT: [0, 0x20],
     COWL: [0, 0x40], PANEL: [0, 0x80], BEACON: [1, 0x01], NAV: [1, 0x02], STROBE: [1, 0x04], TAXI: [1, 0x08], LANDING: [1, 0x10],
   });
-  assert.deepEqual(MAGNETO, { OFF: [1, 0x20], R: [1, 0x40], L: [1, 0x80], BOTH: [2, 0x01], START: [2, 0x02] });
+  // seen on a real panel: knob on L sends 0x40, R sends 0x80 (the published sources say the opposite)
+  assert.deepEqual(MAGNETO, { OFF: [1, 0x20], L: [1, 0x40], R: [1, 0x80], BOTH: [2, 0x01], START: [2, 0x02] });
+  assert.equal(decodeInput([0, 0x40, 0x08]).magneto, 'L');
+  assert.equal(decodeInput([0, 0x80, 0x08]).magneto, 'R');
   assert.deepEqual(GEAR, { UP: [2, 0x04], DOWN: [2, 0x08] });
   assert.equal(SWITCH_NAMES.length, 13);                                 // "thirteen two position switches" (fpanels)
   for (const n of SWITCH_NAMES) {
@@ -162,6 +165,82 @@ test('errors: failed open and failed light writes are explained', async () => {
   const errors = collect(panel, 'error');
   panel.setGearLights('green'); await settle(10);
   assert.match(errors.at(-1).message, /Could not set the gear lights/);
+});
+
+test('errors: the same failure is reported once, every write attempt is in history with its bytes and error name', async () => {
+  const s = await setup({ failFeature: true });
+  const panel = await s.panels.connect();
+  const errors = collect(panel, 'error');
+  for (let i = 0; i < 5; i++) { panel.setGearLights(i % 2 ? 'green' : 'red'); await settle(5); }
+  panel.setGearLights('green'); await settle(5); panel.setGearLights('green'); await settle(5);
+  assert.ok(errors.length <= 2, `errors reported ${errors.length} times`);
+  assert.match(panel.history.join('\n'), /sendFeatureReport\(0, \[0[0-9]\]\) 1 byte\(s\) failed \(NotAllowedError: Failed to write/);
+  assert.equal(panel.lastWrite.ok, false);
+  assert.match(panel.history[0], /open: .*gear lights via sendFeatureReport, report id 0, 1 byte\(s\), from the descriptor/);   // logged before any listener
+});
+
+test('a light write that never finishes is reported after the timeout instead of blocking silently', async () => {
+  const s = await setup({ hangFeature: true, getFeature: 'none' });
+  s.panels.panelOptions.writeTimeoutMs = 50;
+  const panel = await s.panels.connect();
+  const errors = collect(panel, 'error');
+  await settle(120);
+  assert.match(errors.at(-1)?.message || panel.history.join(' '), /no answer within 0.05 s/);
+  assert.equal(panel.sending, false);
+});
+
+test('sendRaw / stopRaw: exact bytes (feature or output report), then back to the gear light colors', async () => {
+  const { bus, panels } = await setup({ getFeature: 'none' });
+  const panel = await panels.connect();
+  const m = bus.panels[0];
+  panel.setGearLights('green'); await settle(5);
+  panel.sendRaw([0x3f]); await settle(5);
+  assert.equal(toHex(m.reports.at(-1).bytes), '3f');
+  assert.deepEqual(m.shown, { nose: 'yellow', left: 'yellow', right: 'yellow' });
+  panel.setGearLights('red'); await settle(5);                             // app updates wait while raw is on
+  assert.equal(toHex(m.reports.at(-1).bytes), '3f');
+  panel.sendRaw([0x3f]); await settle(5);                                  // the same bytes again are sent again
+  assert.equal(m.reports.filter((r) => toHex(r.bytes) === '3f').length, 2);
+  panel.sendRaw([0x01, 0x02, 300], { how: 'output', reportId: 0 }); await settle(5);
+  assert.equal(toHex(m.hidDevice.outputs.at(-1).bytes), '01 02 ff');
+  assert.match(panel.history.at(-1), /sendReport\(0, \[01 02 ff\]\) 3 byte\(s\): accepted/);
+  panel.stopRaw(); await settle(5);
+  assert.deepEqual(m.shown, { nose: 'red', left: 'red', right: 'red' });
+  assert.throws(() => panel.sendRaw([]), /at least one byte/);
+});
+
+test('lightRoute: the gear light write follows the descriptor (report id, size, feature or output)', async () => {
+  const { lightRoute } = await import('../src/index.js');
+  const item = (size, count, more = {}) => ({ reportSize: size, reportCount: count, ...more });
+  assert.deepEqual(lightRoute({ collections: [] }), { how: 'feature', reportId: 0, bytes: 1, from: 'published sources (the browser gave no descriptor)' });
+  // a feature report with its own report id and 13 bits -> that id, 2 bytes; found inside a nested collection
+  let r = lightRoute({ collections: [{ inputReports: [{ reportId: 0, items: [item(1, 24)] }], children: [{ featureReports: [{ reportId: 2, items: [item(1, 6), item(1, 7, { isConstant: true })] }] }] }] });
+  assert.deepEqual([r.how, r.reportId, r.bytes], ['feature', 2, 2]);
+  // no feature report, an output report: sendReport with its id and size
+  r = lightRoute({ collections: [{ outputReports: [{ reportId: 0, items: [item(8, 1)] }] }] });
+  assert.deepEqual([r.how, r.reportId, r.bytes], ['output', 0, 1]);
+  assert.match(r.from, /no feature report/);
+  // the panel then writes exactly that
+  const bus = createMockSwitchPanels(1, { getFeature: 'none', collections: [{ featureReports: [{ reportId: 3, items: [item(8, 2)] }] }] });
+  const panel = await new SwitchPanels({ hid: bus.hid }).connect();
+  panel.setGearLights('green'); await settle(10);
+  assert.deepEqual([bus.panels[0].reports.at(-1).reportId, toHex(bus.panels[0].reports.at(-1).bytes)], [3, '07 00']);
+  const bus2 = createMockSwitchPanels(1, { getFeature: 'none', collections: [{ outputReports: [{ reportId: 0, items: [item(8, 1)] }] }] });
+  const p2 = await new SwitchPanels({ hid: bus2.hid }).connect();
+  p2.setGearLights('red'); await settle(10);
+  assert.equal(toHex(bus2.panels[0].hidDevice.outputs.at(-1).bytes), '38');
+  assert.match(p2.history[0], /via sendReport, report id 0, 1 byte/);
+});
+
+test('tryWrite: one write now, with its exact error', async () => {
+  const { panels } = await setup({ getFeature: 'none', failFeature: true });
+  const panel = await panels.connect();
+  let r = await panel.tryWrite([0x07, 0], { how: 'feature', reportId: 0 });
+  assert.deepEqual([r.ok, r.call], [false, 'sendFeatureReport(0, [07 00]) 2 byte(s)']);
+  assert.match(r.error, /NotAllowedError: Failed to write the feature report/);
+  r = await panel.tryWrite([0x07], { how: 'output', reportId: 0 });
+  assert.equal(r.ok, true);
+  assert.match(panel.history.join('\n'), /try sendReport\(0, \[07\]\) 1 byte\(s\): accepted/);
 });
 
 test('identify blinks the panel number in yellow, then restores app lights set meanwhile', async () => {

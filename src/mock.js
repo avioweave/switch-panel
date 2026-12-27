@@ -31,15 +31,25 @@ function makeMock(opts, index) {
   const hidDevice = new EventTarget();
   Object.assign(hidDevice, {
     vendorId: VENDOR_ID, productId: PRODUCT_ID, productName: 'Switch panel (mock)', opened: false,
-    collections: opts.noDescriptor ? [] : COLLECTIONS,
+    collections: opts.collections || (opts.noDescriptor ? [] : COLLECTIONS),
     async open() { if (opts.failOpen) throw new DOMException('Failed to open the device.', 'NotAllowedError'); this.opened = true; },
     async close() { this.opened = false; },
     async sendFeatureReport(reportId, data) {
       if (!this.opened) throw new DOMException('The device must be opened first.', 'InvalidStateError');
       if (opts.failFeature) throw new DOMException('Failed to write the feature report.', 'NotAllowedError');
+      if (opts.hangFeature) return new Promise(() => {});        // a write that never finishes
       const u8 = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength ?? data.length);
       reports.push({ reportId, bytes: u8.slice() });
       await new Promise((r) => setTimeout(r, opts.writeMs ?? 0));   // a real USB write takes a moment
+    },
+    // output reports: the sources say the panel takes its lights as a feature report; the mock records output
+    // reports separately (the lab can try them) and does not light anything for them
+    outputs: [],
+    async sendReport(reportId, data) {
+      if (!this.opened) throw new DOMException('The device must be opened first.', 'InvalidStateError');
+      if (opts.failOutput) throw new DOMException('Failed to write the report.', 'NotAllowedError');
+      const u8 = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength ?? data.length);
+      this.outputs.push({ reportId, bytes: u8.slice() });
     },
     // opts.getFeature: 'state' (default: answers with the switch bytes, as saitek-plugin-xplane documents),
     // 'with-id' (the same with a leading report id 0), 'lights' (answers with the light byte), 'none' (fails)
@@ -65,7 +75,7 @@ function makeMock(opts, index) {
     isOn(name) { return !!(bytes[SWITCHES[name][0]] & SWITCHES[name][1]); },
     /** flip('BAT') toggles; flip('BAT', true) = up (on), false = down (off) */
     flip(name, on = !this.isOn(name)) { set(SWITCHES[name], on); send(); },
-    /** 'OFF' | 'R' | 'L' | 'BOTH' | 'START' */
+    /** 'OFF' | 'L' | 'R' | 'BOTH' | 'START' */
     setMagneto(position) { for (const p of MAGNETO_POSITIONS) set(MAGNETO[p], p === position); send(); },
     /** 'up' | 'down' */
     setGear(position) { set(GEAR.UP, position === 'up'); set(GEAR.DOWN, position === 'down'); send(); },
@@ -76,7 +86,8 @@ function makeMock(opts, index) {
 
 /**
  * n pretend panels behind one pretend navigator.hid.
- * opts: { failOpen, failFeature, noDescriptor, writeMs, getFeature }
+ * opts: { failOpen, failFeature, hangFeature, failOutput, noDescriptor, collections (your own descriptor), writeMs,
+ *         getFeature }
  */
 export function createMockSwitchPanels(n = 1, opts = {}) {
   const mocks = Array.from({ length: n }, (_, i) => makeMock(opts, i));

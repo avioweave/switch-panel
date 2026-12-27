@@ -3,7 +3,7 @@
 // (USB 06A3:0D67) and light its three landing gear lights from a web page (WebHID). No dependencies, no build step.
 export const VERSION = '0.1.0';
 export { SwitchPanels, FILTERS } from './panels.js';
-export { SwitchPanel } from './panel.js';
+export { SwitchPanel, lightRoute, routeWords } from './panel.js';
 export { createMockSwitchPanels } from './mock.js';
 export {
   VENDOR_ID, PRODUCT_ID, INPUT_BYTES, REPORT_BYTES, SWITCHES, SWITCH_NAMES, MAGNETO, MAGNETO_POSITIONS, GEAR,

@@ -15,4 +15,22 @@ canvas { display: block; width: 100%; max-width: 1000px; height: auto; touch-act
 .systems th { text-align: left; color: #c9d1d9; padding: 3px 8px 3px 0; white-space: nowrap; vertical-align: top; }
 .systems .value { font-family: ui-monospace, monospace; padding: 3px 8px; vertical-align: top; }
 .systems .why { color: #8b949e; padding: 3px 0; }
+.lightstatus { color: #c9d1d9; font-size: 13px; margin: 6px 0 0; }
+.lab { margin-top: 8px; }
+.lab summary { cursor: pointer; color: #ffd166; }
+.lab input { width: 2.6em; text-align: center; font-family: ui-monospace, monospace; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 4px; }
+.lab select { font: inherit; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 4px; }
+.lab .group { border: 1px solid #30363d; border-radius: 8px; margin: 8px 0; padding: 6px 10px; }
+.lab .group legend { color: #ffd166; padding: 0 4px; }
+.lab .byterow { display: flex; align-items: flex-end; gap: 6px; flex-wrap: wrap; font-size: 12px; color: #8b949e; margin: 4px 0; }
+.lab .byterow .rowname { min-width: 7em; padding-bottom: 3px; color: #c9d1d9; }
+.lab .byterow label { display: flex; flex-direction: column; align-items: center; min-width: 3em; }
+.lab .bits { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lab .bit { padding: 4px 8px; font-size: 13px; }
+.lab .bit.on { background: #ffd166; color: #000; border-color: #ffd166; }
+.lab .lastwrite { font-family: ui-monospace, monospace; font-size: 12px; color: #ffd166; overflow-wrap: anywhere; }
+.lab .stepper { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lab .now { font-family: ui-monospace, monospace; color: #ffd166; min-width: 15em; text-align: center; }
+.lab .tries { white-space: pre-wrap; font-size: 12px; color: #c9d1d9; margin: 4px 0; }
+.lab .described { white-space: pre-wrap; font-size: 12px; color: #c9d1d9; margin: 4px 0; overflow-wrap: anywhere; }
 .log { font-family: ui-monospace, monospace; font-size: 13px; color: #c9d1d9; padding-left: 18px; }

@@ -7,13 +7,17 @@
 //
 // Events (a SwitchPanel is an EventTarget; every detail also has `panel`):
 //   'switch'   { control: 'BAT' | 'ALT' | ... | 'LANDING', on, initial }    a two-position switch moved
-//   'magneto'  { position: 'OFF' | 'R' | 'L' | 'BOTH' | 'START', initial }  the ignition knob moved
+//   'magneto'  { position: 'OFF' | 'L' | 'R' | 'BOTH' | 'START', initial }  the ignition knob moved
 //   'gear'     { position: 'up' | 'down', initial }                          the landing gear lever moved
 //   'input'    { bytes, value, state }                                       every raw report (testers, logs)
 //   'disconnect', 'log', 'error' { message }
+// `history` keeps the last 60 log and error lines (with the time), including the ones from open() that happen before
+// your 'connect' listener exists, so a tester can show exactly what was sent to the panel and what it answered.
 // `initial: true` marks the first report after connecting: every switch, the knob and the lever fire once so an
 // app learns where everything already is (a switch panel's switches stay where they were left).
-import { REPORT_BYTES, INPUT_BYTES, SWITCH_NAMES, decodeInput, looksLikeInput, inputValue, buildReport, decodeReport } from './protocol.js';
+import { REPORT_BYTES, INPUT_BYTES, SWITCH_NAMES, decodeInput, looksLikeInput, inputValue, buildReport, decodeReport, toHex } from './protocol.js';
+
+const WRITE_TIMEOUT_MS = 2000;                 // a light write that takes longer than this is reported as an error
 
 export class SwitchPanel extends EventTarget {
   /**
@@ -33,6 +37,10 @@ export class SwitchPanel extends EventTarget {
     this.output = { nose: 'off', left: 'off', right: 'off' };   // what the app asked the gear lights to show
     this.sent = null;                          // bytes of the last report the panel accepted
     this.sending = false;
+    this.raw = null;                           // sendRaw(): exact bytes to send instead of the gear light colors
+    this.lastWrite = null;                     // { bytes, how, reportId, ok, error, at } of the last light write
+    this.history = [];                         // recent log/error lines, see the note at the top
+    this.writeTimeoutMs = o.writeTimeoutMs || WRITE_TIMEOUT_MS;
     this.userData = {};                        // free space for your app
     this._onReport = (e) => this.handleReport(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength));
   }
@@ -40,17 +48,32 @@ export class SwitchPanel extends EventTarget {
   get connected() { return !!this.hidDevice?.opened; }
 
   _emit(type, detail = {}) { const e = new Event(type); e.detail = { panel: this, ...detail }; this.dispatchEvent(e); }
-  _log(message) { this._emit('log', { message }); }
+  _note(message) {
+    const t = new Date();
+    this.history.push(`${t.toTimeString().slice(0, 8)}.${String(t.getMilliseconds()).padStart(3, '0')} ${message}`);
+    if (this.history.length > 60) this.history.shift();
+  }
+  _log(message) { this._note(message); this._emit('log', { message }); }
+  // the same error (same `key`) is reported once, not on every retry (the demo retries 20 times a second); every
+  // attempt still goes into history
+  _error(message, key = message) {
+    this._note('ERROR ' + message);
+    if (key === this._lastError) return;
+    this._lastError = key;
+    this._emit('error', { message });
+  }
 
   async open() {
     try { if (!this.hidDevice.opened) await this.hidDevice.open(); } catch (e) {
       throw new Error(`Could not open the panel (${e.message}). Quit any other program that uses it, unplug it, plug it back in and try again.`);
     }
     this.hidDevice.addEventListener('inputreport', this._onReport);
-    this.featureBytes = featureLength(this.hidDevice) || REPORT_BYTES;
-    this._log(`open: ${this.hidDevice.productName || 'switch panel'}, feature report ${this.featureBytes} byte(s)`);
+    // How the gear lights are written, sized from the panel's own report descriptor (see lightRoute below)
+    this.route = lightRoute(this.hidDevice);
+    this.featureBytes = this.route.bytes;
+    this._log(`open: ${this.hidDevice.productName || 'switch panel'}; gear lights via ${routeWords(this.route)}`);
     this.sent = null;
-    this._flush();                             // gear lights off, so lights left on by another program go away
+    await this._flush();                       // gear lights off, so lights left on by another program go away
     // SwitchPanels calls readState() right after its 'connect' event, so your listeners are in place first.
     return this;
   }
@@ -66,9 +89,9 @@ export class SwitchPanel extends EventTarget {
       const dv = await Promise.race([this.hidDevice.receiveFeatureReport(0), new Promise((_, no) => setTimeout(() => no(new Error('no answer')), 500))]);
       let u8 = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
       if (u8.length === INPUT_BYTES + 1 && u8[0] === 0) u8 = u8.slice(1);   // some systems put the report id first
-      if (!looksLikeInput(u8)) { this._log(`get feature: ${u8.length} byte(s) that don't look like switches, ignored`); return false; }
+      if (!looksLikeInput(u8)) { this._log(`get feature: ${u8.length} byte(s) ${toHex(u8)} don't look like switches, ignored`); return false; }
       if (this.known) return false;            // a real report arrived meanwhile: it wins
-      this._log('get feature: switch positions read');
+      this._log(`get feature: switch positions read (${toHex(u8)})`);
       this.handleReport(u8.slice(0, INPUT_BYTES));
       return true;
     } catch (e) { this._log(`get feature: ${e.message}`); return false; }
@@ -115,6 +138,7 @@ export class SwitchPanel extends EventTarget {
   /** Blink the panel's number on its lights (panel 1 = nose, 2 = nose + left, 3+ = all three), yellow, for `ms`. */
   identify(ms = 3000) {
     if (!this._identifyTimer) this._keep = this.output;
+    if (this.raw) this.stopRaw();              // identify shows the number, not the lab's bytes
     const count = Math.max(1, Math.min(3, this.number || 1));
     let on = false;
     const blink = () => {
@@ -134,24 +158,87 @@ export class SwitchPanel extends EventTarget {
   // matches the last one sent is skipped, so apps can call setGearLights() every frame for free.
   async _flush() {
     if (this.sending || !this.connected) return;
-    const report = buildReport(this.output);
-    if (this.sent && report[0] === this.sent[0]) return;
+    const raw = this.raw;
+    let data;
+    if (raw) data = raw.bytes.slice();
+    else {
+      // send exactly as many bytes as the panel's descriptor declares (1 per the sources), padded with zeros
+      data = new Uint8Array(this.route.bytes || REPORT_BYTES);
+      data.set(buildReport(this.output).slice(0, data.length));
+    }
+    const how = raw?.how || this.route.how, reportId = raw ? raw.reportId : this.route.reportId;
+    const key = `${how}:${reportId}:${toHex(data)}`;
+    if (this.sent && this._sentKey === key) return;
     this.sending = true;
+    const at = new Date();
+    const what = `${how === 'output' ? 'sendReport' : 'sendFeatureReport'}(${reportId}, [${toHex(data)}]) ${data.length} byte(s)`;
     try {
-      // send exactly as many bytes as the panel's descriptor asks for (1 per the sources), padded with zeros
-      const data = new Uint8Array(this.featureBytes || REPORT_BYTES);
-      data.set(report.slice(0, data.length));
-      await this.hidDevice.sendFeatureReport(0, data);
-      this.sent = report;
+      await this._write(how, reportId, data);
+      this.sent = data.slice(0, REPORT_BYTES);
+      this._sentKey = key;
+      this._lastError = null;
+      this.lastWrite = { bytes: data, how, reportId, ok: true, error: null, at };
+      this._log(`${what}: accepted`);
     } catch (e) {
       this.sent = null;
-      this._emit('error', { message: `Could not set the gear lights (${e.message})` });
+      this._sentKey = null;
+      const err = errWords(e);
+      this.lastWrite = { bytes: data, how, reportId, ok: false, error: err, at };
+      this._error(`Could not set the gear lights: ${what} failed (${err})`, err);
       this.sending = false;
       return;
     }
     this.sending = false;
     this._flush();                             // something newer may have been set meanwhile
   }
+
+  // One write with a time limit: a write that never finishes would otherwise block every later write without a word.
+  async _write(how, reportId, data) {
+    let timer;
+    try {
+      const write = how === 'output' ? this.hidDevice.sendReport(reportId, data) : this.hidDevice.sendFeatureReport(reportId, data);
+      await Promise.race([write, new Promise((_, no) => { timer = setTimeout(() => no(new Error(`no answer within ${this.writeTimeoutMs / 1000} s`)), this.writeTimeoutMs); })]);
+    } finally { clearTimeout(timer); }
+  }
+
+  /**
+   * For testers: one write right now, outside the normal queue, and its result: { ok, error, call }.
+   * how 'feature' | 'output'. Recorded in `history` and `lastWrite`. Does not change what the lights normally use.
+   */
+  async tryWrite(bytes, { how = 'feature', reportId = 0 } = {}) {
+    while (this.sending) await new Promise((r) => setTimeout(r, 2));
+    const data = Uint8Array.from(Array.from(bytes, (b) => Math.max(0, Math.min(255, Number(b) | 0))));
+    const call = `${how === 'output' ? 'sendReport' : 'sendFeatureReport'}(${reportId}, [${toHex(data)}]) ${data.length} byte(s)`;
+    this.sending = true;
+    try {
+      await this._write(how, reportId, data);
+      this.lastWrite = { bytes: data, how, reportId, ok: true, error: null, at: new Date() };
+      this._log(`try ${call}: accepted`);
+      return { ok: true, error: null, call };
+    } catch (e) {
+      const error = errWords(e);
+      this.lastWrite = { bytes: data, how, reportId, ok: false, error, at: new Date() };
+      this._note(`try ${call}: FAILED (${error})`);
+      return { ok: false, error, call };
+    } finally { this.sending = false; this._sentKey = null; this.sent = null; }
+  }
+
+  /**
+   * For testers: send these exact bytes and keep sending them instead of the gear light colors, until stopRaw().
+   * Each byte 0-255; values the sources don't describe are allowed on purpose, to see what a real panel does.
+   * opts: { how: 'feature' | 'output', reportId } (default: what the library normally uses, see `route`).
+   * The number of bytes sent is the number given (the library normally sends `route.bytes`).
+   */
+  sendRaw(bytes, opts = {}) {
+    const list = Array.from(bytes, (b) => Math.max(0, Math.min(255, Number(b) | 0)));
+    if (!list.length) throw new RangeError('sendRaw needs at least one byte');
+    const how = (opts.how || this.route?.how) === 'output' ? 'output' : 'feature';
+    this.raw = { bytes: Uint8Array.from(list), how, reportId: opts.reportId === undefined ? (this.route?.reportId || 0) : Number(opts.reportId) | 0 };
+    this._sentKey = null;                      // always send, even if the same bytes went out before
+    this._flush();
+  }
+  /** Go back to showing the colors set with setGearLights(). */
+  stopRaw() { this.raw = null; this.sent = null; this._sentKey = null; this._flush(); }
 
   /** Resolves when everything set so far has reached the panel (handy in tests). */
   async settled() { while (this.sending) await new Promise((r) => setTimeout(r, 1)); }
@@ -169,12 +256,26 @@ export class SwitchPanel extends EventTarget {
   async forget() { await this.close(); await this.hidDevice.forget?.(); }
 }
 
-// How many bytes the panel's feature report has, from the HID report descriptor Chrome hands us
-// (sum of reportSize x reportCount bits). Null if the browser does not say.
-function featureLength(dev) {
-  for (const c of dev.collections || []) {
-    const r = (c.featureReports || []).find((x) => (x.reportId || 0) === 0);
-    if (r?.items?.length) return Math.ceil(r.items.reduce((n, it) => n + (it.reportSize || 0) * (it.reportCount || 0), 0) / 8) || null;
-  }
-  return null;
+const errWords = (e) => `${e?.name && e.name !== 'Error' ? e.name + ': ' : ''}${e?.message || e}`;
+const bitsToBytes = (r) => Math.ceil((r.items || []).reduce((n, it) => n + (it.reportSize || 0) * (it.reportCount || 0), 0) / 8);
+
+// How to write the gear lights, from the HID report descriptor Chrome hands us (HIDDevice.collections, nested
+// collections too): { how: 'feature' | 'output', reportId, bytes, from }.
+//   1. the descriptor declares a feature report: use ITS report id and its size (item bits rounded up to bytes);
+//   2. no feature report but an output report: use sendReport with that report's id and size;
+//   3. no description at all: feature report id 0, 1 byte, as the published sources say.
+// Exported for tests.
+export function lightRoute(dev) {
+  const all = (key) => {
+    const out = [];
+    const walk = (cols) => { for (const c of cols || []) { for (const r of c[key] || []) if (bitsToBytes(r) > 0) out.push(r); walk(c.children); } };
+    walk(dev?.collections);
+    return out;
+  };
+  const feature = all('featureReports'), output = all('outputReports');
+  const pick = (list) => list.find((r) => (r.reportId || 0) === 0) || list[0];
+  if (feature.length) { const r = pick(feature); return { how: 'feature', reportId: r.reportId || 0, bytes: bitsToBytes(r), from: 'descriptor' }; }
+  if (output.length) { const r = pick(output); return { how: 'output', reportId: r.reportId || 0, bytes: bitsToBytes(r), from: 'descriptor (it declares no feature report, so an output report is tried)' }; }
+  return { how: 'feature', reportId: 0, bytes: REPORT_BYTES, from: 'published sources (the browser gave no descriptor)' };
 }
+export const routeWords = (r) => `${r.how === 'output' ? 'sendReport' : 'sendFeatureReport'}, report id ${r.reportId}, ${r.bytes} byte(s), from the ${r.from}`;

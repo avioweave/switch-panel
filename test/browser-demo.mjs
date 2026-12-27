@@ -138,6 +138,52 @@ await page.screenshot({ path: `${out}/demo-mock.png`, fullPage: true });
 await wait(3200);
 s = await page.evaluate(() => demo.bus.panels[1].shown);
 check('after Identify: back to three green', Object.values(s).every((c) => c === 'green'), JSON.stringify(s));
+// gear light lab on panel 2: what was sent, bit buttons, step, output report, ask, read back, log, all off, back
+const card2 = '#panelList .card:nth-child(2)';
+s = await page.evaluate(() => document.querySelector('#panelList .card:nth-child(2) .lightstatus').textContent);
+check('card says the lights rule and the last write', /MASTER BAT is on/.test(s) && /Last sent to the panel: 07, accepted/.test(s), s);
+await page.click(`${card2} .lab summary`);
+await wait(150);
+s = await page.evaluate(() => document.querySelector('#panelList .card:nth-child(2) .lab .lastwrite').textContent);
+check('lab: Last write names the exact call and the answer', /sendFeatureReport\(0, \[07\]\) at .*accepted by the panel/.test(s), s);
+await page.click(`${card2} .lab .bit[data-bit="3"]`);              // N red
+await wait(150);
+let lab = await page.evaluate(() => ({ b: [...demo.bus.panels[1].reports.at(-1).bytes], shown: demo.bus.panels[1].shown }));
+check('lab: "N red" bit button sends 08 (nose red)', lab.b.length === 1 && lab.b[0] === 0x08 && lab.shown.nose === 'red', JSON.stringify(lab));
+await page.click(`${card2} .lab .bit[data-bit="0"]`);              // + N green = yellow
+await wait(150);
+lab = await page.evaluate(() => demo.bus.panels[1].shown);
+check('lab: N green + N red = nose yellow', lab.nose === 'yellow' && lab.left === 'off', JSON.stringify(lab));
+await page.click(`${card2} .lab .next`);
+await wait(150);
+lab = await page.evaluate(() => ({ b: demo.bus.panels[1].reports.at(-1).bytes[0], now: document.querySelector('#panelList .card:nth-child(2) .lab .now').textContent }));
+check('lab: Next steps byte 1 09 -> 0a', lab.b === 0x0a && lab.now.startsWith('byte 1 = 0a'), JSON.stringify(lab));
+await page.selectOption(`${card2} .lab .how`, 'output');
+await page.click(`${card2} .lab .send`);
+await wait(150);
+lab = await page.evaluate(() => ({ out: demo.bus.panels[1].hidDevice.outputs.map((r) => [...r.bytes]), last: document.querySelector('#panelList .card:nth-child(2) .lab .lastwrite').textContent }));
+check('lab: output report choice uses sendReport', lab.out.length === 1 && lab.out[0][0] === 0x0a && /sendReport\(0, \[0a\]\)/.test(lab.last), JSON.stringify(lab));
+await page.selectOption(`${card2} .lab .how`, 'feature');
+await page.click(`${card2} .lab .describe`);
+lab = await page.evaluate(() => document.querySelector('#panelList .card:nth-child(2) .lab .described').textContent);
+check('lab: Ask the panel lists the feature report field by field', /feature \(both ways\): report id 0, 1 bytes/.test(lab) && /bits 0-7: 1x8 bits, data/.test(lab), lab.slice(0, 300));
+await page.click(`${card2} .lab .readback`);
+await wait(150);
+lab = await page.evaluate(() => document.querySelector('#panelList .card:nth-child(2) .lab .described').textContent);
+check('lab: Read back shows the feature report as hex', /Read back \(receiveFeatureReport\(0\)\): 3 bytes: [0-9a-f]{2} [0-9a-f]{2} [0-9a-f]{2}/.test(lab), lab);
+await page.click(`${card2} .lab .history`);
+lab = await page.evaluate(() => document.querySelector('#panelList .card:nth-child(2) .lab .described').textContent);
+check('lab: Library log shows the route and every write', /Gear lights normally via sendFeatureReport, report id 0, 1 byte\(s\), from the descriptor/.test(lab) && /sendFeatureReport\(0, \[0a\]\) 1 byte\(s\): accepted/.test(lab), lab.slice(-400));
+await page.screenshot({ path: `${out}/demo-lab.png`, fullPage: true });
+await page.click(`${card2} .lab .off`);
+await wait(150);
+lab = await page.evaluate(() => demo.bus.panels[1].shown);
+check('lab: All off darkens every light', Object.values(lab).every((c) => c === 'off'), JSON.stringify(lab));
+await page.click(`${card2} .lab .stop`);
+await wait(200);
+lab = await page.evaluate(() => demo.bus.panels[1].shown);
+check('lab: Back to airplane restores three green', Object.values(lab).every((c) => c === 'green'), JSON.stringify(lab));
+await page.click(`${card2} .lab summary`);
 await page.click('#panelList .card:nth-child(1) .forget');
 await wait();
 check('Disconnect & forget removes the card', await page.evaluate(() => document.querySelectorAll('#panelList .card').length === 1));
@@ -169,6 +215,40 @@ await wait(200);
 s = await page.evaluate(() => ({ nav: demo.plane.switches.NAV, mag: demo.plane.magneto, lever: demo.plane.lever, view: demo.viewState(demo.panels.panels[0]) }));
 check('hardware moves override the on-screen settings', !s.nav && s.mag === 'BOTH' && s.lever === 'down' && !s.view.switches.NAV && s.view.magneto === 'BOTH' && s.view.gear === 'down', JSON.stringify(s));
 check('real-style picture: NAV drawn down again', !(await leverUp('NAV')));
+// seen on a real panel: byte 1 0x40 = knob on L, 0x80 = R (the published sources say the opposite)
+await page.evaluate(() => demo.bus.panels[0].raw([0x00, 0x40, 0x08]));
+await wait(100);
+s = await page.evaluate(() => ({ plane: demo.plane.magneto, view: demo.viewState(demo.panels.panels[0]).magneto }));
+check('real panel byte 0x40 = knob on L (page shows L)', s.plane === 'L' && s.view === 'L', JSON.stringify(s));
+await page.evaluate(() => demo.bus.panels[0].raw([0x00, 0x80, 0x08]));
+await wait(100);
+s = await page.evaluate(() => demo.plane.magneto);
+check('real panel byte 0x80 = knob on R', s === 'R', s);
+
+// ---- 2c. ?mock=1&fail=1: every light write fails; the card and the lab say so with the browser's error text
+await page.goto(base + '?mock=1&panels=1&fail=1');
+await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
+await page.click('#connect');
+await page.waitForFunction(() => document.querySelectorAll('#panelList .card').length === 1, null, { timeout: 10000 });
+await click('#panelList .card canvas', 'switch', 'BAT');
+await wait(300);
+s = await page.evaluate(() => ({ status: document.querySelector('#panelList .lightstatus').textContent, log: [...document.querySelectorAll('#log li')].map((li) => li.textContent) }));
+check('failed light write: card shows the error name and text', /Last write FAILED: NotAllowedError: Failed to write the feature report/.test(s.status), s.status);
+check('failed light write: switch log reports it once, not 20 times a second', s.log.filter((t) => /Could not set the gear lights/.test(t)).length === 1, JSON.stringify(s.log));
+
+// ---- 2d. ?mock=1&fail=feature: feature writes refused, output writes accepted; "Try all ways" says which works
+await page.goto(base + '?mock=1&panels=1&fail=feature');
+await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
+await page.click('#connect');
+await page.waitForFunction(() => document.querySelectorAll('#panelList .card').length === 1, null, { timeout: 10000 });
+await page.click('#panelList .card .lab summary');
+await page.click('#panelList .card .lab .tryall');
+await page.waitForFunction(() => /accepted\. Now sending|None accepted/.test(document.querySelector('#panelList .card .lab .tries').textContent), null, { timeout: 15000 });
+await wait(200);
+s = await page.evaluate(() => ({ tries: document.querySelector('#panelList .card .lab .tries').textContent, outs: demo.bus.panels[0].hidDevice.outputs.map((r) => Array.from(r.bytes)), how: document.querySelector('#panelList .card .lab .how').value }));
+check('try all: lists each way with the exact error or OK', /FAILED sendFeatureReport\(0, \[07\]\) 1 byte\(s\): NotAllowedError: Failed to write the feature report/.test(s.tries) && /FAILED sendFeatureReport\(0, \[07 00\]\) 2 byte/.test(s.tries) && /OK +sendReport\(0, \[07\]\) 1 byte\(s\): accepted/.test(s.tries) && /2 of 4 accepted/.test(s.tries), s.tries);
+check('try all: keeps sending the first way that worked (output, 1 byte)', s.how === 'output' && JSON.stringify(s.outs.at(-1)) === '[7]', JSON.stringify(s));
+await page.screenshot({ path: `${out}/demo-tryall.png`, fullPage: true });
 
 // ---- 3. ?mock=1&read=0: the panel does not answer, so the page waits for the first flip
 await page.goto(base + '?mock=1&panels=1&read=0');

@@ -15,8 +15,8 @@ to.
 
 **Live demo:** https://lewismoten.github.io/avioweave-switch-panel/ (Chrome or Edge; works without a panel too)
 
-> Status: 0.1.0. Built from published protocol notes and tested against pretend (mock) panels only. **Not yet
-> tested on real hardware** (see Tested hardware).
+> Status: 0.1.0. Built from published protocol notes and tested against pretend (mock) panels. One first test on a
+> real panel so far (see Tested hardware): the gear lights don't work there yet.
 
 ## What the panel is
 
@@ -50,12 +50,12 @@ cockpit components into a unified experience.
 
 Written for the Logitech G Saitek Pro Flight Switch Panel (retail name Saitek PZ55, Logitech part number
 945-000012), USB vendor 0x06a3, product 0x0d67. The model number printed on the label (Logitech writes these like
-"J-U0008") has not been checked yet. **Not yet tested on real hardware:** everything below comes from public
-documentation and has only run against the pretend panels.
+"J-U0008") has not been checked yet. One first test on a real panel so far; everything not listed in the table comes from
+public documentation and has only run against the pretend panels.
 
 | System | Status |
 | --- | --- |
-| macOS + Chrome | **Not yet tested on real hardware.** |
+| macOS + Chrome | First test: connects; the switches report; the magneto knob's L and R came in swapped compared with the published sources (fixed); the gear lights did not light ("Failed to write the feature report."), cause not known yet. |
 | Windows + Chrome/Edge | Not yet tested on real hardware. |
 | Linux + Chrome (udev rule) | Not yet tested on real hardware. |
 
@@ -80,7 +80,7 @@ pretend airplane imitates.
 | STROBE | `STROBE` | Very bright white flashes on the wingtips, so other airplanes see you. Usually on while on the runway and in the air. |
 | TAXI | `TAXI` | A light pointed down and ahead, for driving around on the ground at night (moving on the ground is called taxiing). |
 | LANDING | `LANDING` | A bright light pointed forward for takeoff and landing; also makes the airplane easier to spot. |
-| Magneto knob OFF / L / R / BOTH/ALL / START (printed left to right) | `magneto`: `'OFF'`, `'R'`, `'L'`, `'BOTH'`, `'START'` | The ignition. A magneto is a small generator, turned by the engine itself, that makes the sparks for the spark plugs. Airplane engines have two (left and right) so one can fail safely. R or L runs on one magneto (pilots check each before flight; the engine slows down a little), BOTH is normal, START also turns the electric starter motor. Because magnetos need no battery, turning MASTER BAT off does **not** stop the engine: only OFF does. In most real airplanes the key springs back from START to BOTH; on this panel one reviewer reports the knob does **not** spring back, so your page should treat "still on START" as "starter still running". |
+| Magneto knob OFF / L / R / BOTH/ALL / START (printed left to right) | `magneto`: `'OFF'`, `'L'`, `'R'`, `'BOTH'`, `'START'` | The ignition. A magneto is a small generator, turned by the engine itself, that makes the sparks for the spark plugs. Airplane engines have two (left and right) so one can fail safely. R or L runs on one magneto (pilots check each before flight; the engine slows down a little), BOTH is normal, START also turns the electric starter motor. Because magnetos need no battery, turning MASTER BAT off does **not** stop the engine: only OFF does. In most real airplanes the key springs back from START to BOTH; on this panel one reviewer reports the knob does **not** spring back, so your page should treat "still on START" as "starter still running". |
 | Landing gear lever UP / DOWN | `gear`: `'up'`, `'down'` | Raises or lowers the wheels. Airplanes with retractable gear fold the wheels away in flight to fly faster. The handle is usually shaped like a little wheel so pilots can find it by touch. |
 | Three gear lights (N, L, R) | `nose`, `left`, `right` | One light per wheel: nose wheel, left main wheel, right main wheel. The usual meaning: **green** = that wheel is down and locked (safe to land), **red** = it is moving or not where the lever says (in transit or unsafe), **dark** = it is up and stowed. "Three green" is the phrase pilots say before landing. With no electricity the lights are dark too. |
 
@@ -106,9 +106,28 @@ the gear lever; drag the knob around or the lever up and down. On a real panel's
 airplane directly (a web page can't move the real switches) and the picture shows the on-screen setting; as soon as
 you move that control on the real panel, the panel wins again.
 
+Under each panel's picture a line says what the gear lights show and why (the pretend airplane lights them only
+with **MASTER BAT on**: green = wheel down and locked, red = moving, dark = wheel up or no electricity) and what was
+last sent to the panel, accepted or with the browser's error text.
+
+**Gear light lab** (fold-out under each panel): for finding out what a real panel accepts.
+- *Send these bytes*: choose feature report or output report, the report id and the number of bytes (the library's
+  choice from the descriptor is preselected), type any hex values, or click a bit button (N/L/R green, N/L/R red,
+  bits 6 and 7) to toggle that bit of byte 1 and send. **All off** sends zeros; **Back to airplane** hands the lights
+  back to the pretend airplane. "Last write" shows the exact call and the answer for every attempt.
+- **Try all ways**: tries feature report id 0 with 1 and 2 bytes, output report id 0 with 1 and 2 bytes (and the
+  descriptor's own choice), one every 1.5 s, lists OK or the exact error for each, then keeps sending the first one
+  that worked.
+- *Step one byte*: walk one byte through a range of values (by hand or once a second).
+- *What the panel accepts*: **Ask the panel** prints the report descriptor field by field (bits, count x size,
+  data or padding, usages), **Read back** asks the panel for its feature report and shows the bytes in hex,
+  **Library log** shows the library's recent log (every write with its result), and **Copy report** copies all of
+  it to the clipboard to paste into a message.
+
 Without a panel the page shows a **pretend panel** you can click. Add `?mock=1` to the address for two pretend panels
 behind the Connect button (`&panels=3` for three; `&read=0` makes them not answer the start-up question, see below;
-`&asreal=1` makes their pictures behave like a real panel's): the same code path as real panels.
+`&asreal=1` makes their pictures behave like a real panel's; `&fail=1` makes every gear light write fail and
+`&fail=feature` only feature reports): the same code path as real panels.
 
 ## Install
 
@@ -162,8 +181,14 @@ panels.reconnect();                                // next visit: reopens allowe
   - `clear()` (all lights off), `identify(ms = 3000)` (blinks the panel's number in yellow: panel 1 = nose light,
     panel 2 = nose and left, panel 3 and up = all three), `readState()`, `close()`, `forget()`
   - `shown` `{ nose, left, right }` decoded from the last report the panel accepted, for on-page mirrors
+  - `route` `{ how: 'feature' | 'output', reportId, bytes, from }`: how the gear lights are written, from the
+    descriptor (also exported as `lightRoute(hidDevice)`)
+  - for testers: `sendRaw(bytes, { how, reportId })` keeps sending exact bytes instead of the colors until
+    `stopRaw()`; `tryWrite(bytes, { how, reportId })` makes one write now and resolves `{ ok, error, call }`;
+    `lastWrite` (bytes, how, report id, ok, error text, time) and `history` (the last 60 log lines, including the
+    ones from before your `connect` listener existed)
   - events `switch` `{control, on, initial}`, `magneto` `{position, initial}`, `gear` `{position, initial}`,
-    `input` (every raw report), `disconnect`, `error`, `log`
+    `input` (every raw report), `disconnect`, `error` (the same failure is reported once, not on every retry), `log`
   - `userData`: free space for your app
 - Calling `setGearLights()` every frame is fine: one report travels at a time, the newest value wins, and a report
   identical to the last one is not sent again.
@@ -214,7 +239,8 @@ panel with its standard `usbhid` driver, which is a good sign.
 ### macOS
 
 Nothing should need installing: the panel is a standard HID device, which WebHID reads through macOS's own HID
-driver. Quit any other program that drives the panel first. (Not yet confirmed on real hardware.)
+driver. Quit any other program that drives the panel first. (First real test: Chrome listed and connected the
+panel with nothing installed.)
 
 ### Windows
 
@@ -265,8 +291,8 @@ position.
 | 1 | 3 (`0x08`) | TAXI light | fpanels, xplane |
 | 1 | 4 (`0x10`) | LANDING light | fpanels, xplane |
 | 1 | 5 (`0x20`) | magneto OFF | fpanels, xplane |
-| 1 | 6 (`0x40`) | magneto R | fpanels, xplane |
-| 1 | 7 (`0x80`) | magneto L | fpanels, xplane |
+| 1 | 6 (`0x40`) | magneto L | seen on a real panel (fpanels and xplane say R) |
+| 1 | 7 (`0x80`) | magneto R | seen on a real panel (fpanels and xplane say L) |
 | 2 | 0 (`0x01`) | magneto BOTH (xplane: "BOTH/ALL") | fpanels, xplane |
 | 2 | 1 (`0x02`) | magneto START | fpanels, xplane |
 | 2 | 2 (`0x04`) | gear lever UP | fpanels, xplane main table (its second table says DOWN) |
@@ -289,9 +315,18 @@ every report carries every control.
 | 6-7 | not used | fpanels |
 
 Green and red together (for example `0x09` for the nose) look yellow (fpanels) or orange (xplane). In WebHID the
-write is `device.sendFeatureReport(0, oneByte)`; the library sends as many bytes as the panel's HID descriptor
-declares (1 per the sources). No public source shows the panel's HID report descriptor, so the pretend panels assume
-a plain 3-byte input report and a 1-byte feature report, both with report id 0.
+write is `device.sendFeatureReport(0, oneByte)` per the sources. The library sizes the write from the panel's own HID
+report descriptor (`HIDDevice.collections`, nested collections too; see `panel.route`): it uses the declared feature
+report's **report id** and its size (item bits rounded up to whole bytes, padded with zeros). If the descriptor
+declares no feature report but an output report, it uses `sendReport` with that report's id and size instead and
+says so in its log. Only with no descriptor at all does it fall back to report id 0, 1 byte. No public source shows
+the panel's HID report descriptor, so the pretend panels assume a plain 3-byte input report and a 1-byte feature
+report, both with report id 0.
+
+Seen on a real panel (first test, macOS + Chrome): the gear lights did not light, and the demo's log showed
+"Could not set the gear lights (Failed to write the feature report.)". Before this version the library looked only
+for a feature report with report id 0 and otherwise sent 1 byte with id 0; it now follows whatever the descriptor
+declares. Why the write was refused is not known yet: the demo's gear light lab (below) is there to find out.
 
 **Get feature** (panel → computer, on request): xplane's table says it returns the three input bytes above. The
 library uses that only behind the check described in "Where the switches are when you connect", and drops a leading
@@ -306,8 +341,9 @@ library uses that only behind the check described in "Where the switches are whe
   `reverseGear` swaps it.
 - **COWL meaning:** xplane names the bit "COWL CLOSE" and the user manual's diagram prints CLOSE above the switch, so
   up = cowl flaps closed; fpanels only says "COWL". The library reports the bit as it is (`COWL: true` = switch up).
-- **Magneto order:** the panel prints OFF, L, R, BOTH/ALL, START from left to right, while the bits go OFF, R, L,
-  BOTH, START. The bits are named after the position, so the order doesn't matter to the library.
+- **Magneto L and R:** fpanels and xplane both list `0x40` = R and `0x80` = L. Seen on a real panel: the sources'
+  R/L bit order is reversed (the knob on L sent `0x40`), so the library follows the real panel. The panel prints
+  OFF, L, R, BOTH/ALL, START from left to right, which now matches the bit order too.
 - **Yellow or orange:** just a name for green + red together.
 - **START springs back?** Not in any protocol source. One Amazon reviewer of the PZ55 says the knob does not spring
   back from START; the library simply reports START for as long as the knob is there.
@@ -316,8 +352,8 @@ library uses that only behind the check described in "Where the switches are whe
 
 ### Not confirmed yet (needs the real panel)
 
-- That Chrome on macOS lists the panel in the WebHID chooser, delivers its 3-byte input reports, and accepts
-  `sendFeatureReport(0, …)` with 1 byte.
+- Which write the panel accepts for its gear lights (report id, length, feature or output report). The first real
+  test refused `sendFeatureReport(0, 1 byte)`.
 - Whether `receiveFeatureReport(0)` returns the switch positions (and with or without a leading report id).
 - Whether the panel sends a report by itself when it is opened (the library does not rely on it).
 - The gear lever direction described above.
@@ -375,11 +411,14 @@ and what you saw.
    back to what they were. Say whether it looks yellow or orange.
 10. Reload the page. The panel reconnects without a click; check step 3's question again.
 11. Click **Disconnect & forget**. The card disappears; clicking Connect panel shows the chooser again.
-12. Optional: open the browser console and run `demo.panels.panels[0]` after connecting; `known` and `featureBytes`
+12. Optional: open the browser console and run `demo.panels.panels[0]` after connecting; `known` and `route`
     are interesting to report.
 13. Click NAV. on the card's picture. The picture's NAV switch goes up and the pretend airplane's nav lights come on,
     but the real switch stays where it is. Now flip the real NAV switch up and down: the picture follows the real
     switch again.
+14. Gear lights still dark? Open the card's **Gear light lab**, click **Try all ways** and watch the real lights
+    while it runs; then click **Copy report** and paste the text into your message. Also try the bit buttons
+    (N green, N red ...) and say which real light changes, if any.
 
 ## Tests
 

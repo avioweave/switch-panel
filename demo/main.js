@@ -6,8 +6,10 @@
 //   index.html?mock=1&read=0    the same, but the pretend panels don't answer the "where are your switches?"
 //                               question, so the page waits for the first flip (what happens if a real panel doesn't)
 //   index.html?mock=1&asreal=1  the pretend panels' pictures behave like a real panel's (see pageControls below)
+//   index.html?mock=1&fail=1    the pretend panels refuse every gear light write (shows how an error looks);
+//                               &fail=feature refuses only feature reports (output reports go through)
 // Without any panel the page shows a pretend panel ("preview") you can click, so it works everywhere.
-import { SwitchPanels, createMockSwitchPanels, decodeInput } from '../src/index.js';
+import { SwitchPanels, createMockSwitchPanels, decodeInput, routeWords } from '../src/index.js';
 import { createAirplane, setSwitch, setMagneto, setGearLever, step, gearLights, readout } from './airplane.js';
 import { drawPicture, hitTest, nearestMagneto, gearAt, PICTURE_W, PICTURE_H } from './picture.js';
 import { drawAirplane } from './airplane-view.js';
@@ -15,7 +17,7 @@ import { drawAirplane } from './airplane-view.js';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const mockCount = params.has('mock') ? Math.max(1, Math.min(8, Number(params.get('panels')) || 2)) : 0;
-const bus = mockCount ? createMockSwitchPanels(mockCount, { getFeature: params.get('read') === '0' ? 'none' : 'state' }) : null;
+const bus = mockCount ? createMockSwitchPanels(mockCount, { getFeature: params.get('read') === '0' ? 'none' : 'state', failFeature: !!params.get('fail'), failOutput: params.get('fail') === '1' }) : null;
 const panels = new SwitchPanels(bus ? { hid: bus.hid } : {});
 const plane = createAirplane();
 const canUseHid = !!bus || (SwitchPanels.support().hid && SwitchPanels.support().secure);
@@ -90,6 +92,204 @@ function clickable(canvas, controls) {
   canvas.addEventListener('pointercancel', letGo);
 }
 
+// ---------------------------------------------------------------- gear light lab: send any bytes, see what lights
+// For finding out on a real panel what it accepts: send any value as the feature report the library uses (or as an
+// output report), step one byte through a range, ask the panel what it declares, read its feature report back, and
+// see every write the library made with the panel's answer (accepted, or the browser's error text).
+const h2 = (x) => x.toString(16).padStart(2, '0');
+const BIT_NAMES = ['N green', 'L green', 'R green', 'N red', 'L red', 'R red', 'bit 6', 'bit 7'];
+const MAX_BYTES = 8;
+
+function describeDevice(dev) {
+  if (!dev?.collections) return 'No device behind this picture. Open the lab on a connected panel.';
+  const hex = (n, w = 4) => '0x' + (n ?? 0).toString(16).padStart(w, '0');
+  const lines = [`${dev.productName || 'panel'}  vendor ${hex(dev.vendorId)} product ${hex(dev.productId)}`];
+  const walk = (cols, depth) => {
+    for (const c of cols || []) {
+      const pad = '  '.repeat(depth);
+      lines.push(`${pad}collection: usage page ${hex(c.usagePage)}, usage ${hex(c.usage)}`);
+      for (const [kind, list] of [['in (panel -> computer)', c.inputReports], ['out (computer -> panel)', c.outputReports], ['feature (both ways)', c.featureReports]]) {
+        for (const r of list || []) {
+          const bits = (r.items || []).reduce((n, it) => n + (it.reportSize || 0) * (it.reportCount || 0), 0);
+          lines.push(`${pad}  ${kind}: report id ${r.reportId || 0}, ${bits / 8} bytes`);
+          // each item: how many fields of how many bits, whether it is padding (constant), and what it is for (usage)
+          let bit = 0;
+          for (const it of r.items || []) {
+            const n = (it.reportSize || 0) * (it.reportCount || 0);
+            const use = it.isRange || (it.usageMinimum !== undefined && it.usages?.length === 0)
+              ? `usages ${hex(it.usageMinimum, 8)}-${hex(it.usageMaximum, 8)}`
+              : it.usages?.length ? `usages ${it.usages.slice(0, 8).map((u) => hex(u, 8)).join(' ')}${it.usages.length > 8 ? ' ...' : ''}` : 'no usage';
+            lines.push(`${pad}    bits ${bit}-${bit + n - 1}: ${it.reportCount}x${it.reportSize} bits, ${it.isConstant ? 'PADDING (constant)' : 'data'}, ${use}`);
+            bit += n;
+          }
+        }
+      }
+      walk(c.children, depth + 1);
+    }
+  };
+  walk(dev.collections, 0);
+  if (lines.length === 1) lines.push('The browser gave no description for this device.');
+  return lines.join('\n');
+}
+
+function writeWords(w) {
+  if (!w) return 'nothing sent yet';
+  const call = `${w.how === 'output' ? 'sendReport' : 'sendFeatureReport'}(${w.reportId}, [${Array.from(w.bytes, h2).join(' ')}])`;
+  return `${call} at ${w.at.toTimeString().slice(0, 8)}: ${w.ok ? 'accepted by the panel' : 'FAILED: ' + w.error}`;
+}
+
+function addLab(container, panel, label) {
+  const box = document.createElement('details');
+  box.className = 'lab';
+  const route = panel.route || { how: 'feature', reportId: 0, bytes: 1, from: 'published sources' };
+  const n0 = Math.max(1, Math.min(MAX_BYTES, route.bytes || 1));
+  box.innerHTML = `<summary>Gear light lab: send raw bytes, ask the panel, read back (find out why lights stay dark)</summary>
+    <p class="hint">Normally the library sets the lights with <code>${route.how === 'output' ? 'sendReport' : 'sendFeatureReport'}(${route.reportId}, ${n0} byte${n0 > 1 ? 's' : ''})</code>
+      (from the ${route.from}): byte 1 bits 01 02 04 = N L R green, 08 10 20 = N L R red (from the published sources). Here you can send any value
+      and see whether the real lights change. "Last write" shows exactly what went out and what the browser answered.
+      "Back to airplane" returns the lights to the pretend airplane.</p>
+    <p class="lastwrite">Last write: nothing sent yet</p>
+    <fieldset class="group"><legend>Send these bytes</legend>
+      <p>As <select class="how"><option value="feature"${route.how === 'feature' ? ' selected' : ''}>feature report (sendFeatureReport)</option><option value="output"${route.how === 'output' ? ' selected' : ''}>output report (sendReport)</option></select>
+         report id <input type="text" class="rid" size="2" maxlength="2" value="${h2(route.reportId)}" title="report id (hex); the library uses the descriptor's">
+         bytes <select class="count">${Array.from({ length: MAX_BYTES }, (_, i) => `<option${i + 1 === n0 ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></p>
+      <div class="byterow"><span class="rowname">bytes (hex)</span></div>
+      <p class="bits">Byte 1 bits: ${BIT_NAMES.map((name, i) => `<button type="button" class="bit" data-bit="${i}" title="toggle 0x${h2(1 << i)} in byte 1 and send">${name} <small>${h2(1 << i)}</small></button>`).join(' ')}</p>
+      <p><button type="button" class="send">Send these bytes</button>
+         <button type="button" class="off" title="Every byte 00: all three lights off">All off</button>
+         <button type="button" class="stop">Back to airplane</button></p>
+      <p><button type="button" class="tryall" title="Tries each way below once with byte 1 (07 = all green if byte 1 is 00) and lists which ones the browser accepts">Try all ways</button>
+         <span class="hint">feature report id 0 with 1 and 2 bytes, output report id 0 with 1 and 2 bytes (and the descriptor's own, if different). Watch the real lights after each.</span></p>
+      <pre class="tries"></pre>
+    </fieldset>
+    <fieldset class="group"><legend>Step one byte</legend>
+      <p>Byte <select class="which"></select>
+         from <input type="text" class="lo" size="2" maxlength="2" value="00" title="lowest value to step through (hex)">
+         to <input type="text" class="hi" size="2" maxlength="2" value="3f" title="highest value to step through (hex)">
+         <span class="hint">Auto steps once a second; Prev/Next step by hand (left/right arrow keys too, space = Auto/Pause).
+         Steps wrap around inside the range.</span></p>
+      <p class="stepper"><button type="button" class="prev" title="One value down (left arrow)">◀ Prev</button>
+         <span class="now">--</span>
+         <button type="button" class="next" title="One value up (right arrow)">Next ▶</button>
+         <button type="button" class="auto">▶ Auto</button></p>
+    </fieldset>
+    <fieldset class="group"><legend>What the panel accepts</legend>
+      <p class="hint">When the browser connects, the panel describes every message it can send and receive, and how
+        many bytes each holds (its "report descriptor"). "Read back" asks the panel for its feature report (the
+        sources say it answers with the three switch bytes). "Copy report" copies all of this plus the library's log
+        so you can paste it into a message.</p>
+      <p><button type="button" class="describe">Ask the panel</button>
+         <button type="button" class="readback">Read back</button>
+         <button type="button" class="history">Library log</button>
+         <button type="button" class="copy">Copy report</button></p>
+      <pre class="described"></pre>
+    </fieldset>`;
+  const row = box.querySelector('.byterow');
+  const inputs = Array.from({ length: MAX_BYTES }, (_, i) => {
+    const l = document.createElement('label');
+    l.innerHTML = `${i + 1}<input type="text" size="2" maxlength="2" value="00">`;
+    row.append(l);
+    return l.querySelector('input');
+  });
+  const count = () => Number(box.querySelector('.count').value);
+  const which = () => Number(box.querySelector('.which').value);
+  const fillWhich = () => {
+    const sel = box.querySelector('.which'), keep = Math.min(which() || 0, count() - 1);
+    sel.innerHTML = '';
+    for (let i = 0; i < count(); i++) sel.append(new Option(`byte ${i + 1}`, i));
+    sel.value = keep;
+    inputs.forEach((el, i) => { el.parentElement.hidden = i >= count(); });
+  };
+  fillWhich();
+  const read = () => inputs.slice(0, count()).map((el) => parseInt(el.value, 16) & 0xff || 0);
+  const opts = () => ({ how: box.querySelector('.how').value, reportId: parseInt(box.querySelector('.rid').value, 16) & 0xff || 0 });
+  const autoBtn = box.querySelector('.auto');
+  let timer = null;
+  const showBits = () => box.querySelectorAll('.bit').forEach((b) => b.classList.toggle('on', !!(read()[0] & (1 << Number(b.dataset.bit)))));
+  const send = (bytes) => {
+    panel.sendRaw(bytes, opts()); panel.userData.raw = true; showBits();
+    log(`${label}: lab sends ${opts().how} report ${opts().reportId}: ${bytes.map(h2).join(' ')}`);
+  };
+  const hex = (sel, dflt) => { const v = parseInt(box.querySelector(sel).value, 16); return Number.isFinite(v) ? v & 0xff : dflt; };
+  const range = () => { const a = hex('.lo', 0), b = hex('.hi', 255); return a <= b ? [a, b] : [b, a]; };   // swapped if backwards
+  const show = () => { const i = which(), v = read()[i], [lo, hi] = range(); box.querySelector('.now').textContent = `byte ${i + 1} = ${h2(v)} (${v}) · ${h2(lo)}-${h2(hi)}${timer ? '' : ' · paused'}`; };
+  // step the chosen byte by +1 / -1 inside the range (wrapping from the top back to the bottom) and send
+  const step = (d) => {
+    const i = which(), [lo, hi] = range(), n = hi - lo + 1, cur = read()[i];
+    const next = cur < lo || cur > hi ? (d > 0 ? lo : hi) : lo + ((cur - lo + d + n) % n);
+    inputs[i].value = h2(next); send(read()); show();
+  };
+  const pause = () => { clearInterval(timer); timer = null; autoBtn.textContent = '▶ Auto'; show(); };
+  const auto = () => { clearInterval(timer); timer = setInterval(() => step(1), 1000); autoBtn.textContent = '⏸ Pause'; send(read()); show(); };
+  box.querySelector('.count').onchange = () => { pause(); fillWhich(); show(); };
+  box.querySelector('.send').onclick = () => { pause(); send(read()); show(); };
+  box.querySelectorAll('.bit').forEach((b) => { b.onclick = () => { pause(); inputs[0].value = h2(read()[0] ^ (1 << Number(b.dataset.bit))); send(read()); show(); }; });
+  autoBtn.onclick = () => (timer ? pause() : auto());
+  box.querySelector('.prev').onclick = () => { pause(); step(-1); };
+  box.querySelector('.next').onclick = () => { pause(); step(1); };
+  box.querySelector('.which').onchange = () => { pause(); };
+  document.addEventListener('keydown', (e) => {
+    if (!box.open || ['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes(e.target.tagName)) return;
+    if (e.key === 'ArrowLeft') { pause(); step(-1); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { pause(); step(1); e.preventDefault(); }
+    if (e.key === ' ') { if (timer) pause(); else auto(); e.preventDefault(); }
+  });
+  box.querySelector('.off').onclick = () => { pause(); inputs.forEach((el) => { el.value = '00'; }); send(read()); show(); };
+  const out = box.querySelector('.described');
+  const describe = () => describeDevice(panel.hidDevice);
+  const readBack = async () => {
+    const dev = panel.hidDevice;
+    if (!dev?.receiveFeatureReport) return 'This panel cannot be asked (the browser has no receiveFeatureReport).';
+    try {
+      const v = await dev.receiveFeatureReport(0);
+      const bytes = Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), h2);
+      log(`${label}: read back ${bytes.join(' ')}`);
+      return `Read back (receiveFeatureReport(0)): ${bytes.length} bytes: ${bytes.join(' ')}`;
+    } catch (err) { return `The panel refused to read back: ${err.name}: ${err.message}`; }
+  };
+  const history = () => `Gear lights normally via ${panel.route ? routeWords(panel.route) : '?'}\nLibrary log (newest last):\n${panel.history.slice(-30).join('\n') || '(empty)'}`;
+  box.querySelector('.describe').onclick = () => { out.textContent = describe(); };
+  box.querySelector('.readback').onclick = async () => { out.textContent = await readBack(); };
+  box.querySelector('.history').onclick = () => { out.textContent = history(); };
+  box.querySelector('.copy').onclick = async () => {
+    const text = [`${label}: ${navigator.userAgent}`, `Gear lights normally via ${panel.route ? routeWords(panel.route) : '?'}`, `Last write: ${writeWords(panel.lastWrite)}`,
+      box.querySelector('.tries').textContent, describe(), await readBack(), history()].filter(Boolean).join('\n\n');
+    out.textContent = text;
+    try { await navigator.clipboard.writeText(text); log(`${label}: report copied to the clipboard`); } catch { log(`${label}: copy did not work; select the text in the lab and copy it by hand`); }
+  };
+  box.querySelector('.tryall').onclick = async () => {
+    pause();
+    const b1 = read()[0] || 0x07;
+    const ways = [[route.how, route.reportId, n0], ['feature', 0, 1], ['feature', 0, 2], ['output', 0, 1], ['output', 0, 2]]
+      .filter((w, i, all) => all.findIndex((x) => x.join() === w.join()) === i);
+    const tries = box.querySelector('.tries');
+    const lines = [`Trying ${ways.length} ways with byte 1 = ${h2(b1)} (one every 1.5 s, watch the real lights):`];
+    tries.textContent = lines.join('\n');
+    let first = null;
+    for (const [how, reportId, n] of ways) {
+      const bytes = [b1, ...Array(n - 1).fill(0)];
+      const r = await panel.tryWrite(bytes, { how, reportId });
+      lines.push(`${r.ok ? 'OK    ' : 'FAILED'} ${r.call}${r.ok ? ': accepted' : ': ' + r.error}`);
+      tries.textContent = lines.join('\n');
+      if (r.ok && !first) first = { bytes, how, reportId };
+      await new Promise((res) => setTimeout(res, 1500));
+    }
+    const ok = lines.filter((l) => l.startsWith('OK')).length;
+    lines.push(first ? `${ok} of ${ways.length} accepted. Now sending the first that worked again and keeping it (did the lights change?).` : 'None accepted. Copy report below and send it.');
+    tries.textContent = lines.join('\n');
+    log(`${label}: try all: ${ok} of ${ways.length} accepted${first ? `, first: ${first.how} report ${first.reportId}, ${first.bytes.length} byte(s)` : ''}`);
+    if (first) {
+      box.querySelector('.how').value = first.how; box.querySelector('.rid').value = h2(first.reportId);
+      box.querySelector('.count').value = String(first.bytes.length); fillWhich();
+      first.bytes.forEach((b, i) => { inputs[i].value = h2(b); });
+      send(read());
+    }
+  };
+  box.querySelector('.stop').onclick = () => { pause(); panel.stopRaw(); panel.userData.raw = false; box.querySelector('.now').textContent = '--'; log(`${label}: lab off, back to airplane`); };
+  panel.userData.lab = box;
+  container.append(box);
+}
+
 // ---------------------------------------------------------------- one card per connected panel
 panels.addEventListener('connect', (e) => {
   const panel = e.detail.panel;
@@ -98,7 +298,7 @@ panels.addEventListener('connect', (e) => {
   card.className = 'card';
   card.innerHTML = `<h3></h3> <button type="button" class="identify" title="Blinks this panel's number on its gear lights for 3 seconds">Identify</button>
     <button type="button" class="forget" title="Disconnect this panel and make the browser forget it">Disconnect &amp; forget</button>
-    <p class="hint"></p><canvas width="${PICTURE_W}" height="${PICTURE_H}"></canvas>`;
+    <p class="hint">&nbsp;</p><canvas width="${PICTURE_W}" height="${PICTURE_H}"></canvas><p class="lightstatus">&nbsp;</p>`;
   card.querySelector('h3').textContent = `Switch panel “${panel.id}”${mock ? ' (pretend)' : ''}`;
   card.querySelector('.identify').onclick = () => panel.identify();
   card.querySelector('.forget').onclick = () => panels.forget(panel).catch((err) => log('⚠ ' + err.message));
@@ -108,6 +308,7 @@ panels.addEventListener('connect', (e) => {
   panel.userData.pretendClicks = !asReal;
   clickable(card.querySelector('canvas'), asReal ? pageControls(panel, panel.id) : mockControls(mock));
   wire(panel, panel.id);
+  addLab(card, panel, panel.id);
   $('panelList').append(card);
   $('previewBox').hidden = true;                 // real (or pretend) panels replace the preview
   log(`${panel.id} connected`);
@@ -126,6 +327,7 @@ previewPanels.addEventListener('connect', (e) => { wire(e.detail.panel, 'preview
 const preview = await previewPanels.connect();
 preview.userData.ctx = $('preview').getContext('2d');
 clickable($('preview'), mockControls(previewBus.panels[0]));
+addLab($('previewBox'), preview, 'preview');
 
 // ---------------------------------------------------------------- buttons on the page
 $('connectBox').hidden = !canUseHid;
@@ -158,6 +360,10 @@ function tick() {
         : p.known ? 'Switch positions known: the picture follows the panel. Clicking the picture works the pretend airplane too; moving the real control takes over again.'
         : 'Flip any switch once so the page learns where they all are (the panel only reports changes). Until then the picture shows “?”.';
     }
+    const status = (p.userData.card || $('previewBox')).querySelector('.lightstatus');
+    if (status) status.textContent = lightWords(p, lights);
+    const last = p.userData.lab?.querySelector('.lastwrite');
+    if (last) last.textContent = `Last write: ${writeWords(p.lastWrite)}`;
   }
   readout(plane).forEach(([, value, why], i) => {
     rows[i].children[1].textContent = value;
@@ -167,6 +373,17 @@ function tick() {
 }
 setInterval(tick, 50);
 tick();
+
+// The demo's gear light rule in plain words, plus what really went to the panel, under each picture.
+function lightWords(p, lights) {
+  const what = p.raw ? 'Gear lights: the lab is sending its own bytes (click “Back to airplane” in the lab to stop).'
+    : !plane.switches.BAT ? 'Gear lights dark on purpose: the pretend airplane has no electricity. Flip MASTER BAT up to light them (green = wheel down and locked, red = moving, dark = wheel up).'
+    : `Gear lights (MASTER BAT is on): ${['nose', 'left', 'right'].map((w) => `${w[0].toUpperCase()} ${lights[w]}`).join(', ')}. Green = wheel down and locked, red = moving, dark = wheel up.`;
+  const w = p.lastWrite;
+  const sent = !w ? ' Nothing sent to the panel yet.'
+    : w.ok ? ` Last sent to the panel: ${Array.from(w.bytes, h2).join(' ')}, accepted.` : ` ⚠ Last write FAILED: ${w.error}. Open the lab below for details.`;
+  return what + sent;
+}
 
 function log(text) {
   const logList = $('log');

@@ -22,7 +22,7 @@ export class SwitchPanels extends EventTarget {
   constructor(o = {}) {
     super();
     this.hid = o.hid || globalThis.navigator?.hid || null;
-    this.panelOptions = { reverseGear: !!o.reverseGear, readOnOpen: o.readOnOpen !== false };
+    this.panelOptions = { reverseGear: !!o.reverseGear, readOnOpen: o.readOnOpen !== false, writeTimeoutMs: o.writeTimeoutMs };
     this.panels = [];
     this.opening = new Set();                  // devices being opened right now (a plug-in event can race connect())
     if (this.hid) {
@@ -78,6 +78,7 @@ export class SwitchPanels extends EventTarget {
       });
       this.panels.push(panel);
       this._emit('connect', { panel });        // the app adds its listeners here ...
+      panel._lastError = null;                 // an error from open() had no listener yet: report it again next time
       if (panel.readOnOpen) await panel.readState();   // ... then we ask where the switches are
       return panel;
     } finally { this.opening.delete(device); }

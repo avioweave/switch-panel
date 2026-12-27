@@ -2,7 +2,7 @@
 // lights were last sent. Not to scale, but laid out like the diagram in the panel's printed user manual:
 //
 //   - the magneto (ignition) knob at the upper left, its positions printed in an arc above it, left to right:
-//     OFF, L, R, BOTH/ALL, START (note: L comes before R on the panel, the opposite of the bit order)
+//     OFF, L, R, BOTH/ALL, START (seen on a real panel: L is bit 0x40 and R 0x80, the reverse of the published sources)
 //   - top row: MASTER BAT. and ALT. side by side in one frame, then AVIONICS MASTER, FUEL PUMP, DE-ICE, PITOT HEAT,
 //     each with "ON" printed above it
 //   - bottom row: COWL on its own at the left ("CLOSE" printed above it), then the word LIGHTS written top to bottom,
