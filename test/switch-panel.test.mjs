@@ -12,7 +12,8 @@ const report = (byte, mask) => { const u8 = new Uint8Array(3); u8[byte] = mask; 
 function collect(panel, type) { const list = []; panel.addEventListener(type, (e) => list.push(e.detail)); return list; }
 async function setup(opts = {}, n = 1) {
   const bus = createMockSwitchPanels(n, opts);
-  const panels = new SwitchPanels({ hid: bus.hid, ...opts });
+  // tests skip the first-write wait and ask for the switch positions at open unless they test those defaults
+  const panels = new SwitchPanels({ hid: bus.hid, firstWriteDelayMs: 0, readOnOpen: true, ...opts });
   return { bus, panels };
 }
 
@@ -117,6 +118,7 @@ test('readState: switch positions read on connect when the panel answers like a 
   }
   const { panels } = await setup({ readOnOpen: false });
   assert.equal((await panels.connect()).known, false);
+  assert.equal(new SwitchPanels({ hid: createMockSwitchPanels(1).hid }).panelOptions.readOnOpen, false);   // the default
 });
 
 test('reverseGear swaps the lever', async () => {
@@ -161,8 +163,9 @@ test('errors: failed open and failed light writes are explained', async () => {
   let { panels } = await setup({ failOpen: true });
   await assert.rejects(panels.connect(), /Could not open the panel/);
   const s = await setup({ failFeature: true });
+  let errors = [];
+  s.panels.addEventListener('connect', (e) => { errors = collect(e.detail.panel, 'error'); });   // where apps listen
   const panel = await s.panels.connect();
-  const errors = collect(panel, 'error');
   panel.setGearLights('green'); await settle(10);
   assert.match(errors.at(-1).message, /Could not set the gear lights/);
 });
@@ -179,14 +182,88 @@ test('errors: the same failure is reported once, every write attempt is in histo
   assert.match(panel.history[0], /open: .*gear lights via sendFeatureReport, report id 0, 1 byte\(s\), from the descriptor/);   // logged before any listener
 });
 
-test('a light write that never finishes is reported after the timeout instead of blocking silently', async () => {
+test('a light write that never finishes: reported after the timeout, then nothing more is sent until reconnect', async () => {
   const s = await setup({ hangFeature: true, getFeature: 'none' });
   s.panels.panelOptions.writeTimeoutMs = 50;
+  let stuck = [];
+  s.panels.addEventListener('connect', (e) => { stuck = collect(e.detail.panel, 'stuck'); });
   const panel = await s.panels.connect();
   const errors = collect(panel, 'error');
   await settle(120);
   assert.match(errors.at(-1)?.message || panel.history.join(' '), /no answer within 0.05 s/);
   assert.equal(panel.sending, false);
+  assert.equal(panel.stuck, true);
+  assert.match(stuck[0]?.message, /stopped answering\. Unplug it and plug it back in, then click Reconnect/);
+  const starts = () => panel.history.filter((l) => / start sendFeatureReport/.test(l)).length;
+  assert.equal(starts(), 1);
+  panel.setGearLights('green'); await settle(80);                          // only one write is ever outstanding
+  assert.equal(starts(), 1);
+  const r = await panel.tryWrite([0x07]);
+  assert.equal(r.notSent, true);
+  assert.match(panel.history.join('\n'), /end sendFeatureReport\(0, \[00\]\) 1 byte\(s\) after \d+ ms: no answer/);
+});
+
+test('reconnect after a stuck write: close, open, one write again', async () => {
+  const s = await setup({ hangFeature: 'once', getFeature: 'none' });
+  s.panels.panelOptions.writeTimeoutMs = 50;
+  const panel = await s.panels.connect();
+  const m = s.bus.panels[0];
+  panel.setGearLights('green');
+  await settle(100);
+  assert.equal(panel.stuck, true);
+  assert.equal(m.reports.length, 0);
+  const w = await panel.reconnect();
+  assert.equal(w.ok, true);
+  assert.equal(panel.stuck, false);
+  assert.equal(m.hidDevice.opens, 2);
+  assert.deepEqual(m.reports.map((r) => toHex(r.bytes)), ['07']);
+  assert.match(panel.history.join('\n'), /reconnect: closing and opening/);
+  assert.match(panel.history.join('\n'), /sendFeatureReport\(0, \[07\]\) 1 byte\(s\): accepted \(\d+ ms\)/);
+});
+
+test('a panel that wedges after get feature: the library never asks on its own, so the lights keep working', async () => {
+  const bus = createMockSwitchPanels(1, { wedgeOnGetFeature: true });
+  const m = bus.panels[0];
+  const panels = new SwitchPanels({ hid: bus.hid, firstWriteDelayMs: 0, writeTimeoutMs: 50 });   // default: readOnOpen off
+  const panel = await panels.connect();
+  for (const c of ['green', 'red', 'off', 'green']) { panel.setGearLights(c); await settle(10); }
+  assert.equal(m.getFeatureCalls, 0, 'no automatic receiveFeatureReport');
+  assert.equal(panel.stuck, false);
+  assert.deepEqual(m.shown, { nose: 'green', left: 'green', right: 'green' });
+  // asked on purpose (the lab's Read back): it fails and every later write hangs; the library stops and says so
+  await assert.rejects(m.hidDevice.receiveFeatureReport(0), /Failed to receive the feature report/);
+  panel.setGearLights('red'); await settle(100);
+  assert.equal(panel.stuck, true);
+  panel.setGearLights('green'); await settle(80);
+  assert.equal(panel.history.filter((l) => / start /.test(l) && /\[38\]|\[07\]/.test(l)).slice(-1)[0]?.includes('[38]'), true, 'nothing sent after the stuck write');
+  // reconnect (close + open) clears it
+  const w = await panel.reconnect();
+  assert.equal(w.ok, true);
+  assert.deepEqual(m.shown, { nose: 'green', left: 'green', right: 'green' });
+  assert.equal(m.getFeatureCalls, 1);
+});
+
+test('defaults for a real panel: no switch request at open, first light write waits ~300 ms, 1 byte, bits 6-7 clear', async () => {
+  const bus = createMockSwitchPanels(1);
+  let asked = 0;
+  const orig = bus.panels[0].hidDevice.receiveFeatureReport.bind(bus.panels[0].hidDevice);
+  bus.panels[0].hidDevice.receiveFeatureReport = (...a) => { asked++; return orig(...a); };
+  const panels = new SwitchPanels({ hid: bus.hid });
+  const t0 = Date.now();
+  const panel = await panels.connect();
+  assert.ok(Date.now() - t0 < 200, 'connect does not wait for the first write');
+  assert.equal(asked, 0);
+  assert.equal(panel.known, false);
+  await settle(150);
+  assert.equal(bus.panels[0].reports.length, 0, 'no write in the first 150 ms');
+  await settle(250);
+  assert.equal(bus.panels[0].reports.length, 1);
+  // the real panel's descriptor: 6 light bits + 2 padding bits = exactly 1 byte
+  assert.deepEqual([panel.route.how, panel.route.reportId, panel.route.bytes], ['feature', 0, 1]);
+  panel.setGearLights('yellow'); await settle(10);
+  const all = bus.panels[0].reports.map((r) => [...r.bytes]);
+  assert.ok(all.every((b) => b.length === 1 && (b[0] & 0xc0) === 0), JSON.stringify(all));
+  assert.equal(all.at(-1)[0], 0x3f);
 });
 
 test('sendRaw / stopRaw: exact bytes (feature or output report), then back to the gear light colors', async () => {
@@ -222,11 +299,11 @@ test('lightRoute: the gear light write follows the descriptor (report id, size, 
   assert.match(r.from, /no feature report/);
   // the panel then writes exactly that
   const bus = createMockSwitchPanels(1, { getFeature: 'none', collections: [{ featureReports: [{ reportId: 3, items: [item(8, 2)] }] }] });
-  const panel = await new SwitchPanels({ hid: bus.hid }).connect();
+  const panel = await new SwitchPanels({ hid: bus.hid, firstWriteDelayMs: 0 }).connect();
   panel.setGearLights('green'); await settle(10);
   assert.deepEqual([bus.panels[0].reports.at(-1).reportId, toHex(bus.panels[0].reports.at(-1).bytes)], [3, '07 00']);
   const bus2 = createMockSwitchPanels(1, { getFeature: 'none', collections: [{ outputReports: [{ reportId: 0, items: [item(8, 1)] }] }] });
-  const p2 = await new SwitchPanels({ hid: bus2.hid }).connect();
+  const p2 = await new SwitchPanels({ hid: bus2.hid, firstWriteDelayMs: 0 }).connect();
   p2.setGearLights('red'); await settle(10);
   assert.equal(toHex(bus2.panels[0].hidDevice.outputs.at(-1).bytes), '38');
   assert.match(p2.history[0], /via sendReport, report id 0, 1 byte/);
@@ -286,7 +363,7 @@ test('reconnect reopens allowed panels without a chooser', async () => {
   const { bus, panels } = await setup({}, 2);
   await panels.connect(); await panels.connect();
   for (const p of [...panels.panels]) await p.close();
-  const fresh = new SwitchPanels({ hid: bus.hid });
+  const fresh = new SwitchPanels({ hid: bus.hid, readOnOpen: true });
   const list = await fresh.reconnect();
   assert.equal(list.length, 2);
   assert.ok(list.every((p) => p.connected && p.known));

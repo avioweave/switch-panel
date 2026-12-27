@@ -18,11 +18,15 @@ export const FILTERS = [{ vendorId: VENDOR_ID, productId: PRODUCT_ID }];
 const isPanel = (d) => d.vendorId === VENDOR_ID && d.productId === PRODUCT_ID;
 
 export class SwitchPanels extends EventTarget {
-  /** @param {object} o  { hid (default navigator.hid; tests pass a mock), reverseGear, readOnOpen } */
+  /**
+   * @param {object} o  { hid (default navigator.hid; tests pass a mock), reverseGear, readOnOpen (default false: a real
+   *   panel's first request at open never finished, so the switch report waits for the first touch), writeTimeoutMs,
+   *   firstWriteDelayMs }
+   */
   constructor(o = {}) {
     super();
     this.hid = o.hid || globalThis.navigator?.hid || null;
-    this.panelOptions = { reverseGear: !!o.reverseGear, readOnOpen: o.readOnOpen !== false, writeTimeoutMs: o.writeTimeoutMs };
+    this.panelOptions = { reverseGear: !!o.reverseGear, readOnOpen: !!o.readOnOpen, writeTimeoutMs: o.writeTimeoutMs, firstWriteDelayMs: o.firstWriteDelayMs };
     this.panels = [];
     this.opening = new Set();                  // devices being opened right now (a plug-in event can race connect())
     if (this.hid) {

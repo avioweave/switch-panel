@@ -175,14 +175,15 @@ check('lab: output report choice uses sendReport', lab.out.length === 1 && lab.o
 await page.selectOption(`${card2} .lab .how`, 'feature');
 await page.click(`${card2} .lab .describe`);
 lab = await page.evaluate(() => document.querySelector('#panelList .card:nth-child(2) .lab .described').textContent);
-check('lab: Ask the panel lists the feature report field by field', /feature \(both ways\): report id 0, 1 bytes/.test(lab) && /bits 0-7: 1x8 bits, data/.test(lab), lab.slice(0, 300));
+check('lab: Ask the panel prints the real panel\'s descriptor', /in \(panel -> computer\): report id 0, 3 bytes/.test(lab) && /bits 0-19: 20x1 bits, data, usages 0x00090001-0x00090014/.test(lab) && /bits 20-23: 4x1 bits, PADDING \(constant\), no usage/.test(lab)
+  && /feature \(both ways\): report id 0, 1 bytes/.test(lab) && /bits 0-5: 6x1 bits, data, usages 0xff000001-0xff000006/.test(lab) && /bits 6-7: 1x2 bits, PADDING \(constant\), no usage/.test(lab), lab.slice(0, 500));
 await page.click(`${card2} .lab .readback`);
 await wait(150);
 lab = await page.evaluate(() => document.querySelector('#panelList .card:nth-child(2) .lab .described').textContent);
 check('lab: Read back shows the feature report as hex', /Read back \(receiveFeatureReport\(0\)\): 3 bytes: [0-9a-f]{2} [0-9a-f]{2} [0-9a-f]{2}/.test(lab), lab);
 await page.click(`${card2} .lab .history`);
 lab = await page.evaluate(() => document.querySelector('#panelList .card:nth-child(2) .lab .described').textContent);
-check('lab: Library log shows the route and every write', /Gear lights normally via sendFeatureReport, report id 0, 1 byte\(s\), from the descriptor/.test(lab) && /sendFeatureReport\(0, \[0a\]\) 1 byte\(s\): accepted/.test(lab), lab.slice(-400));
+check('lab: Library log shows the route and every write with start and end', /Gear lights normally via sendFeatureReport, report id 0, 1 byte\(s\), from the descriptor/.test(lab) && /start sendFeatureReport\(0, \[0a\]\) 1 byte/.test(lab) && /sendFeatureReport\(0, \[0a\]\) 1 byte\(s\): accepted \(\d+ ms\)/.test(lab), lab.slice(-400));
 await page.screenshot({ path: `${out}/demo-lab.png`, fullPage: true });
 await page.click(`${card2} .lab .off`);
 await wait(150);
@@ -240,6 +241,7 @@ await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
 await page.click('#connect');
 await page.waitForFunction(() => document.querySelectorAll('#panelList .card').length === 1, null, { timeout: 10000 });
 await click('#panelList .card canvas', 'switch', 'BAT');
+await page.waitForFunction(() => demo.panels.panels[0].lastWrite, null, { timeout: 5000 }).catch(() => {});   // the first write waits 300 ms
 await wait(300);
 s = await page.evaluate(() => ({ status: document.querySelector('#panelList .lightstatus').textContent, log: [...document.querySelectorAll('#log li')].map((li) => li.textContent) }));
 check('failed light write: card shows the error name and text', /Last write FAILED: NotAllowedError: Failed to write the feature report/.test(s.status), s.status);
@@ -255,9 +257,37 @@ await page.click('#panelList .card .lab .tryall');
 await page.waitForFunction(() => /accepted\. Now sending|None accepted/.test(document.querySelector('#panelList .card .lab .tries').textContent), null, { timeout: 15000 });
 await wait(200);
 s = await page.evaluate(() => ({ tries: document.querySelector('#panelList .card .lab .tries').textContent, outs: demo.bus.panels[0].hidDevice.outputs.map((r) => Array.from(r.bytes)), how: document.querySelector('#panelList .card .lab .how').value }));
-check('try all: lists each way with the exact error or OK', /FAILED sendFeatureReport\(0, \[07\]\) 1 byte\(s\): NotAllowedError: Failed to write the feature report/.test(s.tries) && /FAILED sendFeatureReport\(0, \[07 00\]\) 2 byte/.test(s.tries) && /OK +sendReport\(0, \[07\]\) 1 byte\(s\): accepted/.test(s.tries) && /2 of 4 accepted/.test(s.tries), s.tries);
+check('try all: lists each way with the exact error or OK, feature 2 bytes both ways round', /FAILED sendFeatureReport\(0, \[07\]\) 1 byte\(s\): NotAllowedError: Failed to write the feature report/.test(s.tries) && /FAILED sendFeatureReport\(0, \[07 00\]\) 2 byte/.test(s.tries) && /FAILED sendFeatureReport\(0, \[00 07\]\) 2 byte/.test(s.tries) && /OK +sendReport\(0, \[07\]\) 1 byte\(s\): accepted/.test(s.tries) && /2 of 5 accepted/.test(s.tries)
+  && /sendFeatureReport\(0, \[07\]\) 1 byte\(s\): .*the descriptor's form/.test(s.tries) && /sendReport\(0, \[07 00\]\) .*expected to be refused \(wrong size or type\)/.test(s.tries), s.tries);
 check('try all: keeps sending the first way that worked (output, 1 byte)', s.how === 'output' && JSON.stringify(s.outs.at(-1)) === '[7]', JSON.stringify(s));
 await page.screenshot({ path: `${out}/demo-tryall.png`, fullPage: true });
+
+// ---- 2e. ?mock=1&hang=once: the first light write never finishes (like a real panel); the card says the panel
+// stopped answering, nothing more is sent, and Reconnect (close + open) gets the lights going again
+await page.goto(base + '?mock=1&panels=1&hang=once');
+await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
+await page.click('#connect');
+await page.waitForFunction(() => document.querySelectorAll('#panelList .card').length === 1, null, { timeout: 10000 });
+await page.waitForFunction(() => demo.panels.panels[0].stuck, null, { timeout: 8000 }).catch(() => {});
+await click('#panelList .card canvas', 'switch', 'BAT');
+await wait(400);
+s = await page.evaluate(() => ({ stuck: demo.panels.panels[0].stuck, box: !document.querySelector('#panelList .stuckbox').hidden, text: document.querySelector('#panelList .stuckbox').textContent,
+  starts: demo.panels.panels[0].history.filter((l) => / start send/.test(l)).length, calls: demo.bus.panels[0].getFeatureCalls }));
+check('stuck write: card says the panel stopped answering, offers Reconnect, sends nothing more', s.stuck && s.box && /stopped answering\. Unplug it and plug it back in, then click Reconnect/.test(s.text) && s.starts === 1, JSON.stringify(s));
+await page.click('#panelList .card .lab summary');
+await page.click('#panelList .card .lab .tryall');
+await wait(200);
+s = await page.evaluate(() => ({ tries: document.querySelector('#panelList .card .lab .tries').textContent, starts: demo.panels.panels[0].history.filter((l) => / start send/.test(l)).length }));
+check('Try all ways while stuck: says Reconnect first and sends nothing', /^Reconnect first/.test(s.tries) && s.starts === 1, JSON.stringify(s));
+await page.click('#panelList .card .reconnect');
+await page.waitForFunction(() => !demo.panels.panels[0].stuck && demo.panels.panels[0].lastWrite?.ok, null, { timeout: 8000 }).catch(() => {});
+await wait(300);
+s = await page.evaluate(() => ({ stuck: demo.panels.panels[0].stuck, opens: demo.bus.panels[0].hidDevice.opens, shown: demo.bus.panels[0].shown, box: !document.querySelector('#panelList .stuckbox').hidden }));
+check('Reconnect: close + open, then the gear light write goes through (three green)', !s.stuck && s.opens === 2 && !s.box && Object.values(s.shown || {}).every((c) => c === 'green'), JSON.stringify(s));
+await page.click('#panelList .card .lab .once');
+await page.waitForFunction(() => /^(OK|FAILED|NO ANSWER)/.test(document.querySelector('#panelList .card .lab .onceresult').textContent), null, { timeout: 5000 }).catch(() => {});
+s = await page.evaluate(() => document.querySelector('#panelList .card .lab .onceresult').textContent);
+check('lab: Send once now makes one write and shows its answer', /^OK: sendFeatureReport\(0, \[00\]\) 1 byte\(s\) accepted in \d+ ms/.test(s), s);
 
 // ---- 3. ?mock=1&read=0: the panel does not answer, so the page waits for the first flip
 await page.goto(base + '?mock=1&panels=1&read=0');

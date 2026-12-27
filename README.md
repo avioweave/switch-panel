@@ -60,7 +60,7 @@ public documentation and has only run against the pretend panels.
 
 | System | Status |
 | --- | --- |
-| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); the gear lights did not light in this first test ("Failed to write the feature report."), cause pending. |
+| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); the gear lights did not light in this first test ("Failed to write the feature report."), cause pending. Later sessions: Chrome reads the panel's own descriptor as shown under "What the panel says about itself" (a 1-byte feature report, report id 0, six light bits). In one session the first light write right after connecting was accepted, the following request for the feature report failed ("Failed to receive the feature report."), and every light write after that got no answer; in others the very first write got no answer. Cause still pending (see "When the panel stops answering"). |
 | Windows + Chrome/Edge | Not yet tested on real hardware. |
 | Linux + Chrome (udev rule) | Not yet tested on real hardware. |
 
@@ -180,7 +180,8 @@ panels.reconnect();                                // next visit: reopens allowe
 ## API in short
 
 - `new SwitchPanels(options)`: finds panels. Options: `reverseGear` (swap the lever's up/down), `readOnOpen` (default
-  `true`, see below), `hid` (tests).
+  `false`, see below), `firstWriteDelayMs` (default 300: wait this long after opening before the first light write),
+  `writeTimeoutMs` (default 2000), `hid` (tests).
   - `connect()` → a `SwitchPanel` (shows the chooser; call it from a click)
   - `reconnect()` reopens every panel the site is already allowed to use (also happens by itself when an allowed
     panel is plugged back in)
@@ -195,19 +196,38 @@ panels.reconnect();                                // next visit: reopens allowe
     three; `setGearLight('left', 'red')`. Colors: `'off'`, `'green'`, `'red'`, `'yellow'` (green and red together).
     An unknown color is an error at once.
   - `clear()` (all lights off), `identify(ms = 3000)` (blinks the panel's number in yellow: panel 1 = nose light,
-    panel 2 = nose and left, panel 3 and up = all three), `readState()`, `close()`, `forget()`
+    panel 2 = nose and left, panel 3 and up = all three), `readState()` (asks the panel; see below), `close()`,
+    `forget()`
+  - `stuck` (`true` after a light write got no answer; nothing more is sent) and `reconnect()` (closes and opens the
+    device, then tries one light write; resolves with `lastWrite`)
   - `shown` `{ nose, left, right }` decoded from the last report the panel accepted, for on-page mirrors
   - `route` `{ how: 'feature' | 'output', reportId, bytes, from }`: how the gear lights are written, from the
     descriptor (also exported as `lightRoute(hidDevice)`)
   - for testers: `sendRaw(bytes, { how, reportId })` keeps sending exact bytes instead of the colors until
-    `stopRaw()`; `tryWrite(bytes, { how, reportId })` makes one write now and resolves `{ ok, error, call }`;
-    `lastWrite` (bytes, how, report id, ok, error text, time) and `history` (the last 60 log lines, including the
-    ones from before your `connect` listener existed)
+    `stopRaw()`; `tryWrite(bytes, { how, reportId })` makes one write now and resolves `{ ok, error, call, ms,
+    noAnswer }`; `lastWrite` (bytes, how, report id, ok, error text, time) and `history` (the last 100 log lines with
+    the time, including when each write started and ended, and the ones from before your `connect` listener existed)
   - events `switch` `{control, on, initial}`, `magneto` `{position, initial}`, `gear` `{position, initial}`,
-    `input` (every raw report), `disconnect`, `error` (the same failure is reported once, not on every retry), `log`
+    `input` (every raw report), `disconnect`, `error` (the same failure is reported once, not on every retry), `log`,
+    `stuck` `{message}` (a light write got no answer)
   - `userData`: free space for your app
 - Calling `setGearLights()` every frame is fine: one report travels at a time, the newest value wins, and a report
   identical to the last one is not sent again.
+
+### When the panel stops answering
+
+Chrome handles one request per HID device at a time. If a light write never finishes, every later write (and any
+request for the feature report) waits behind it, and the library's 2-second time limit only stops *waiting*: Chrome's
+request is still pending. So after a write gets no answer the library stops sending, sets `panel.stuck`, fires
+`stuck` and logs it. The demo's card then says "The panel stopped answering. Unplug it and plug it back in, then click
+Reconnect." and shows a **Reconnect** button (`panel.reconnect()`: close, open, wait 300 ms, one light write).
+
+What the library does to avoid it, from what a real panel did (this is not a confirmed fix):
+- It never asks the panel for its feature report by itself (`readOnOpen` is `false`; in one session that request
+  failed and every light write after it hung).
+- It waits 300 ms after opening before the first light write (in another session the write sent right at open never
+  finished).
+- One write at a time, exactly the descriptor's size: 1 byte, bits 6-7 always 0.
 - `createMockSwitchPanels(n, opts)`: pretend panels for tests (`flip`, `setMagneto`, `setGear`, `raw`, `isOn`,
   `shown`, `reports`, `unplug`, `plugIn`, and `pickNext` on the bus).
 - Pure helpers from `protocol.js`: `decodeInput`, `looksLikeInput`, `buildReport`, `decodeReport`.
@@ -217,12 +237,13 @@ panels.reconnect();                                // next visit: reopens allowe
 Toggle switches stay where they were left, so the page needs to know their positions before anyone touches them.
 The panel sends a report only when something moves, but every report carries every switch. Two things happen:
 
-1. Right after the `connect` event the library asks the panel for its feature report (`readState()`).
-   saitek-plugin-xplane documents that this returns the same three switch bytes. Only that one source says so, so the
-   answer is used only if it looks exactly like a switch report (one magneto position, one gear position, unused bits
-   clear). Not yet confirmed on real hardware.
-2. Otherwise `panel.known` stays `false` until the first touch: flip any switch once and everything is known. The
-   demo says so on the panel's card.
+1. `panel.known` stays `false` until the first touch: flip any switch once and everything is known. The demo says so
+   on the panel's card.
+2. Only with `readOnOpen: true` (off by default, see "When the panel stops answering"): right after the `connect`
+   event the library asks the panel for its feature report (`readState()`). saitek-plugin-xplane documents that this
+   returns the same three switch bytes. The answer is used only if it looks exactly like a switch report (one magneto
+   position, one gear position, unused bits clear). On a real panel the request failed and the light writes after it
+   hung, so it stays off; the demo's pretend panels still answer it.
 
 Either way, the first report fires every `switch` event once, plus `magneto` and `gear`, with `initial: true`, so
 the same listeners that handle flips also learn the starting positions.
@@ -345,8 +366,30 @@ for a feature report with report id 0 and otherwise sent 1 byte with id 0; it no
 declares. Why the write was refused is not known yet: the demo's gear light lab (below) is there to find out.
 
 **Get feature** (panel → computer, on request): xplane's table says it returns the three input bytes above. The
-library uses that only behind the check described in "Where the switches are when you connect", and drops a leading
-`0x00` report id if one comes back.
+library asks only when told to (`readOnOpen: true` or `readState()`), uses the answer only behind the check described
+in "Where the switches are when you connect", and drops a leading `0x00` report id if one comes back. On a real panel
+the request failed ("Failed to receive the feature report.").
+
+### What the panel says about itself (seen on a real panel)
+
+Chrome's view of the panel's HID report descriptor ("Ask the panel" in the gear light lab):
+
+```
+Saitek Pro Flight Switch Panel  vendor 0x06a3 product 0x0d67
+collection: usage page 0x0001, usage 0x0000
+  in (panel -> computer): report id 0, 3 bytes
+    bits 0-19: 20x1 bits, data, usages 0x00090001-0x00090014
+    bits 20-23: 4x1 bits, PADDING (constant), no usage
+  feature (both ways): report id 0, 1 bytes
+    bits 0-5: 6x1 bits, data, usages 0xff000001-0xff000006
+    bits 6-7: 1x2 bits, PADDING (constant), no usage
+```
+
+In plain words: the panel sends 3 bytes holding 20 on/off fields (13 switches, 5 magneto positions, 2 gear lever
+positions, matching the sources' bit table) and 4 padding bits; it takes 1 byte back: 6 on/off fields (in a
+vendor-defined usage page, so the descriptor doesn't name them; the sources say they are the green and red lamps of
+N, L and R) and 2 padding bits. So the library writes the gear lights as `sendFeatureReport(0, 1 byte)` with bits 6-7
+always 0, as the sources said. The pretend panel answers with this same descriptor.
 
 ### Where the sources agree and where they don't
 
@@ -367,12 +410,12 @@ library uses that only behind the check described in "Where the switches are whe
 
 ### Not confirmed yet (needs the real panel)
 
-- Which write the panel accepts for its gear lights (report id, length, feature or output report). The first real
-  test refused `sendFeatureReport(0, 1 byte)`.
-- Whether `receiveFeatureReport(0)` returns the switch positions (and with or without a leading report id).
+- Why the gear light writes fail or hang on the real panel, when the descriptor says exactly what the library sends
+  (`sendFeatureReport(0, 1 byte)`); 12- and 22-byte feature writes work for the sister multi and radio panels on the
+  same Mac. Waiting for the lab's **Send once now**, **Try all ways** and **Copy report** results on a fresh connection.
+- Whether `receiveFeatureReport(0)` returns the switch positions (on the real panel it failed so far).
 - Whether the panel sends a report by itself when it is opened (the library does not rely on it).
 - The gear lever direction described above.
-- What the panel's HID report descriptor really declares.
 - Logitech's spec-page model number for this panel (the tested panel's label says JU0023).
 
 ### Sources
@@ -409,8 +452,8 @@ and what you saw.
    a yellow **Connect panel** button.
 2. Click **Connect panel**. Chrome's chooser lists the switch panel. Pick it and click Connect. A card "Switch panel
    'panel 1'" appears and the pretend panel disappears. (If the panel is not listed, stop here and report it.)
-3. Look at the card's picture before touching anything. Either the switches already match the real panel (the
-   start-up question worked) or they show "?" with "Flip any switch once…". Write down which.
+3. Look at the card's picture before touching anything. It shows "?" with "Flip any switch once…" (the page no
+   longer asks the panel where its switches are, see "When the panel stops answering").
 4. Flip MASTER BAT up. The picture's MASTER BAT goes to ON and every other switch, the knob and the lever match the
    real panel. The three real gear lights turn green if the lever is down.
 5. Flip each of the other 12 switches up and down once. Each one moves in the picture and appears in the Switch log.
@@ -431,9 +474,12 @@ and what you saw.
 13. Click NAV. on the card's picture. The picture's NAV switch goes up and the pretend airplane's nav lights come on,
     but the real switch stays where it is. Now flip the real NAV switch up and down: the picture follows the real
     switch again.
-14. Gear lights still dark? Open the card's **Gear light lab**, click **Try all ways** and watch the real lights
-    while it runs; then click **Copy report** and paste the text into your message. Also try the bit buttons
-    (N green, N red ...) and say which real light changes, if any.
+14. Gear lights still dark, or the card says the panel stopped answering? Forget the panel, unplug it, plug it back
+    in, reload, connect, and before anything else open the card's **Gear light lab** and click **Send once now**
+    (one single write; it says OK, the error, or no answer). Then **Try all ways** (it stops at the first try that
+    gets no answer, and refuses to start while a write is stuck; the 1-byte feature report is the descriptor's form,
+    the other forms are only for comparison and are expected to be refused), watch the real lights, and click **Copy report** and paste the text into your message. Avoid
+    **Read back** unless asked: on one real panel it stopped the lights until a reconnect.
 
 ## Tests
 

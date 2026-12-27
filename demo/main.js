@@ -8,8 +8,10 @@
 //   index.html?mock=1&asreal=1  the pretend panels' pictures behave like a real panel's (see pageControls below)
 //   index.html?mock=1&fail=1    the pretend panels refuse every gear light write (shows how an error looks);
 //                               &fail=feature refuses only feature reports (output reports go through)
+//   index.html?mock=1&hang=once the pretend panel never answers its first light write (what a real panel did):
+//                               the card says it stopped answering and offers Reconnect (&hang=1: never answers)
 // Without any panel the page shows a pretend panel ("preview") you can click, so it works everywhere.
-import { SwitchPanels, createMockSwitchPanels, decodeInput, routeWords } from '../src/index.js';
+import { SwitchPanels, createMockSwitchPanels, decodeInput, routeWords, STUCK_WORDS } from '../src/index.js';
 import { createAirplane, setSwitch, setMagneto, setGearLever, step, gearLights, readout } from './airplane.js';
 import { drawPicture, hitTest, nearestMagneto, gearAt, PICTURE_W, PICTURE_H } from './picture.js';
 import { drawAirplane } from './airplane-view.js';
@@ -18,8 +20,11 @@ import { drawSideView, sideItems } from './side-view.js';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const mockCount = params.has('mock') ? Math.max(1, Math.min(8, Number(params.get('panels')) || 2)) : 0;
-const bus = mockCount ? createMockSwitchPanels(mockCount, { getFeature: params.get('read') === '0' ? 'none' : 'state', failFeature: !!params.get('fail'), failOutput: params.get('fail') === '1' }) : null;
-const panels = new SwitchPanels(bus ? { hid: bus.hid } : {});
+const hang = params.get('hang');
+const bus = mockCount ? createMockSwitchPanels(mockCount, { getFeature: params.get('read') === '0' ? 'none' : 'state', failFeature: !!params.get('fail'), failOutput: params.get('fail') === '1', hangFeature: hang === 'once' ? 'once' : !!hang }) : null;
+// Real panels: the page never asks for the feature report by itself (on a real panel that request failed and every
+// light write after it hung), and the first light write waits 300 ms. Pretend panels answer it like the sources say.
+const panels = new SwitchPanels(bus ? { hid: bus.hid, readOnOpen: params.get('read') !== '0' } : {});
 const plane = createAirplane();
 const canUseHid = !!bus || (SwitchPanels.support().hid && SwitchPanels.support().secure);
 
@@ -103,7 +108,7 @@ const MAX_BYTES = 8;
 
 function describeDevice(dev) {
   if (!dev?.collections) return 'No device behind this picture. Open the lab on a connected panel.';
-  const hex = (n, w = 4) => '0x' + (n ?? 0).toString(16).padStart(w, '0');
+  const hex = (n, w = 4) => '0x' + ((n ?? 0) >>> 0).toString(16).padStart(w, '0');
   const lines = [`${dev.productName || 'panel'}  vendor ${hex(dev.vendorId)} product ${hex(dev.productId)}`];
   const walk = (cols, depth) => {
     for (const c of cols || []) {
@@ -156,11 +161,13 @@ function addLab(container, panel, label) {
          bytes <select class="count">${Array.from({ length: MAX_BYTES }, (_, i) => `<option${i + 1 === n0 ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></p>
       <div class="byterow"><span class="rowname">bytes (hex)</span></div>
       <p class="bits">Byte 1 bits: ${BIT_NAMES.map((name, i) => `<button type="button" class="bit" data-bit="${i}" title="toggle 0x${h2(1 << i)} in byte 1 and send">${name} <small>${h2(1 << i)}</small></button>`).join(' ')}</p>
+      <p><button type="button" class="once" title="One single write of these bytes, nothing before or after it: for a first try on a fresh connection">Send once now</button>
+         <span class="onceresult hint">one write, then its answer: OK, the error, or no answer</span></p>
       <p><button type="button" class="send">Send these bytes</button>
          <button type="button" class="off" title="Every byte 00: all three lights off">All off</button>
          <button type="button" class="stop">Back to airplane</button></p>
       <p><button type="button" class="tryall" title="Tries each way below once with byte 1 (07 = all green if byte 1 is 00) and lists which ones the browser accepts">Try all ways</button>
-         <span class="hint">feature report id 0 with 1 and 2 bytes, output report id 0 with 1 and 2 bytes (and the descriptor's own, if different). Watch the real lights after each.</span></p>
+         <span class="hint">feature report id 0 with 1 byte, with 2 bytes [lights 00] and [00 lights], output report id 0 with 1 and 2 bytes (and the descriptor's own, if different). Stops at the first one that gets no answer. Watch the real lights after each.</span></p>
       <pre class="tries"></pre>
     </fieldset>
     <fieldset class="group"><legend>Step one byte</legend>
@@ -177,10 +184,11 @@ function addLab(container, panel, label) {
     <fieldset class="group"><legend>What the panel accepts</legend>
       <p class="hint">When the browser connects, the panel describes every message it can send and receive, and how
         many bytes each holds (its "report descriptor"). "Read back" asks the panel for its feature report (the
-        sources say it answers with the three switch bytes). "Copy report" copies all of this plus the library's log
-        so you can paste it into a message.</p>
+        sources say it answers with the three switch bytes); on one real panel that request failed and every light
+        write after it hung until a reconnect, so the page never asks by itself. "Copy report" copies all of this
+        (without asking the panel) plus the library's log so you can paste it into a message.</p>
       <p><button type="button" class="describe">Ask the panel</button>
-         <button type="button" class="readback">Read back</button>
+         <button type="button" class="readback" title="Asks the panel for its feature report (receiveFeatureReport). May stop the lights until you reconnect.">Read back (may stop the lights until you reconnect)</button>
          <button type="button" class="history">Library log</button>
          <button type="button" class="copy">Copy report</button></p>
       <pre class="described"></pre>
@@ -224,6 +232,14 @@ function addLab(container, panel, label) {
   const auto = () => { clearInterval(timer); timer = setInterval(() => step(1), 1000); autoBtn.textContent = '⏸ Pause'; send(read()); show(); };
   box.querySelector('.count').onchange = () => { pause(); fillWhich(); show(); };
   box.querySelector('.send').onclick = () => { pause(); send(read()); show(); };
+  box.querySelector('.once').onclick = async () => {
+    pause();
+    const out = box.querySelector('.onceresult');
+    out.textContent = 'sending…';
+    const r = await panel.tryWrite(read(), opts());
+    out.textContent = r.ok ? `OK: ${r.call} accepted in ${r.ms} ms` : r.noAnswer ? `NO ANSWER: ${r.call}: ${r.error}. ${STUCK_WORDS}` : `FAILED: ${r.call}: ${r.error}`;
+    log(`${label}: send once: ${out.textContent}`);
+  };
   box.querySelectorAll('.bit').forEach((b) => { b.onclick = () => { pause(); inputs[0].value = h2(read()[0] ^ (1 << Number(b.dataset.bit))); send(read()); show(); }; });
   autoBtn.onclick = () => (timer ? pause() : auto());
   box.querySelector('.prev').onclick = () => { pause(); step(-1); };
@@ -254,25 +270,36 @@ function addLab(container, panel, label) {
   box.querySelector('.history').onclick = () => { out.textContent = history(); };
   box.querySelector('.copy').onclick = async () => {
     const text = [`${label}: ${navigator.userAgent}`, `Gear lights normally via ${panel.route ? routeWords(panel.route) : '?'}`, `Last write: ${writeWords(panel.lastWrite)}`,
-      box.querySelector('.tries').textContent, describe(), await readBack(), history()].filter(Boolean).join('\n\n');
+      box.querySelector('.tries').textContent, describe(), history()].filter(Boolean).join('\n\n');
     out.textContent = text;
     try { await navigator.clipboard.writeText(text); log(`${label}: report copied to the clipboard`); } catch { log(`${label}: copy did not work; select the text in the lab and copy it by hand`); }
   };
   box.querySelector('.tryall').onclick = async () => {
     pause();
-    const b1 = read()[0] || 0x07;
-    const ways = [[route.how, route.reportId, n0], ['feature', 0, 1], ['feature', 0, 2], ['output', 0, 1], ['output', 0, 2]]
-      .filter((w, i, all) => all.findIndex((x) => x.join() === w.join()) === i);
     const tries = box.querySelector('.tries');
+    if (panel.stuck || panel.sending) {             // never queue more writes behind one that got no answer
+      tries.textContent = `Reconnect first: ${panel.stuck ? 'a write got no answer, so every new try would only wait behind it' : 'a write is still on its way'}. ${STUCK_WORDS}`;
+      return;
+    }
+    const b1 = read()[0] || 0x07;
+    // [how, report id, bytes]; feature id 0 with 2 bytes is tried both ways round ([lights, 00] and [00, lights]),
+    // in case the panel wants its report id inside the data
+    const pad = (n) => [b1, ...Array(n - 1).fill(0)];
+    const ways = [[route.how, route.reportId, pad(n0)], ['feature', 0, [b1]], ['feature', 0, [b1, 0]], ['feature', 0, [0, b1]], ['output', 0, [b1]], ['output', 0, [b1, 0]]]
+      .filter((w, i, all) => all.findIndex((x) => JSON.stringify(x) === JSON.stringify(w)) === i);
+    // the descriptor's own form (1-byte feature report, id 0, on the real panel) is the right one; the others are
+    // there to compare and are expected to be refused right away
+    const right = JSON.stringify([route.how, route.reportId, pad(n0)]);
     const lines = [`Trying ${ways.length} ways with byte 1 = ${h2(b1)} (one every 1.5 s, watch the real lights):`];
     tries.textContent = lines.join('\n');
     let first = null;
-    for (const [how, reportId, n] of ways) {
-      const bytes = [b1, ...Array(n - 1).fill(0)];
+    for (const [how, reportId, bytes] of ways) {
       const r = await panel.tryWrite(bytes, { how, reportId });
-      lines.push(`${r.ok ? 'OK    ' : 'FAILED'} ${r.call}${r.ok ? ': accepted' : ': ' + r.error}`);
+      const note = JSON.stringify([how, reportId, bytes]) === right ? '  [the descriptor\'s form: the one that should work]' : '  [expected to be refused (wrong size or type)]';
+      lines.push(`${r.ok ? 'OK    ' : r.noAnswer ? 'NO ANSWER' : 'FAILED'} ${r.call}${r.ok ? `: accepted (${r.ms} ms)` : ': ' + r.error}${note}`);
       tries.textContent = lines.join('\n');
       if (r.ok && !first) first = { bytes, how, reportId };
+      if (r.noAnswer || r.notSent) { lines.push(`Stopped: the panel stopped answering, so every later try would only wait behind this one. ${STUCK_WORDS}`); break; }
       await new Promise((res) => setTimeout(res, 1500));
     }
     const ok = lines.filter((l) => l.startsWith('OK')).length;
@@ -299,10 +326,18 @@ panels.addEventListener('connect', (e) => {
   card.className = 'card';
   card.innerHTML = `<h3></h3> <button type="button" class="identify" title="Blinks this panel's number on its gear lights for 3 seconds">Identify</button>
     <button type="button" class="forget" title="Disconnect this panel and make the browser forget it">Disconnect &amp; forget</button>
-    <p class="hint">&nbsp;</p><canvas width="${PICTURE_W}" height="${PICTURE_H}"></canvas><p class="lightstatus">&nbsp;</p>`;
+    <p class="hint">&nbsp;</p><canvas width="${PICTURE_W}" height="${PICTURE_H}"></canvas><p class="lightstatus">&nbsp;</p>
+    <p class="stuckbox" hidden><span></span> <button type="button" class="reconnect" title="Closes and opens the panel again, then tries one gear light write">Reconnect</button></p>`;
   card.querySelector('h3').textContent = `Switch panel “${panel.id}”${mock ? ' (pretend)' : ''}`;
   card.querySelector('.identify').onclick = () => panel.identify();
   card.querySelector('.forget').onclick = () => panels.forget(panel).catch((err) => log('⚠ ' + err.message));
+  card.querySelector('.stuckbox span').textContent = `⚠ ${STUCK_WORDS}`;
+  card.querySelector('.reconnect').onclick = async () => {
+    log(`${panel.id}: reconnecting…`);
+    const w = await panel.reconnect();
+    log(`${panel.id}: reconnect: ${w?.ok ? 'the panel answered, gear light write accepted' : `still no luck (${w?.error || 'nothing sent'})`}`);
+  };
+  panel.addEventListener('stuck', () => log(`${panel.id}: ⚠ ${STUCK_WORDS}`));
   panel.userData.card = card;
   panel.userData.ctx = card.querySelector('canvas').getContext('2d');
   const asReal = !mock || params.get('asreal') === '1';
@@ -323,7 +358,7 @@ panels.addEventListener('error', (e) => log('⚠ ' + e.detail.message));
 
 // ---------------------------------------------------------------- the preview: a pretend panel for everyone
 const previewBus = createMockSwitchPanels(1);
-const previewPanels = new SwitchPanels({ hid: previewBus.hid });
+const previewPanels = new SwitchPanels({ hid: previewBus.hid, readOnOpen: true, firstWriteDelayMs: 0 });
 previewPanels.addEventListener('connect', (e) => { wire(e.detail.panel, 'preview'); });
 const preview = await previewPanels.connect();
 preview.userData.ctx = $('preview').getContext('2d');
@@ -363,8 +398,11 @@ function tick() {
         : p.known ? 'Switch positions known: the picture follows the panel. Clicking the picture works the pretend airplane too; moving the real control takes over again.'
         : 'Flip any switch once so the page learns where they all are (the panel only reports changes). Until then the picture shows “?”.';
     }
-    const status = (p.userData.card || $('previewBox')).querySelector('.lightstatus');
+    const card = p.userData.card || $('previewBox');
+    const status = card.querySelector('.lightstatus');
     if (status) status.textContent = lightWords(p, lights);
+    const stuck = card.querySelector('.stuckbox');
+    if (stuck) stuck.hidden = !p.stuck;
     const last = p.userData.lab?.querySelector('.lastwrite');
     if (last) last.textContent = `Last write: ${writeWords(p.lastWrite)}`;
   }
@@ -386,6 +424,7 @@ tick();
 
 // The demo's gear light rule in plain words, plus what really went to the panel, under each picture.
 function lightWords(p, lights) {
+  if (p.stuck) return `⚠ ${STUCK_WORDS}`;
   const what = p.raw ? 'Gear lights: the lab is sending its own bytes (click “Back to airplane” in the lab to stop).'
     : !plane.switches.BAT ? 'Gear lights dark on purpose: the pretend airplane has no electricity. Flip MASTER BAT up to light them (green = wheel down and locked, red = moving, dark = wheel up).'
     : `Gear lights (MASTER BAT is on): ${['nose', 'left', 'right'].map((w) => `${w[0].toUpperCase()} ${lights[w]}`).join(', ')}. Green = wheel down and locked, red = moving, dark = wheel up.`;

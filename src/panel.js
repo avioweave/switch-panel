@@ -13,16 +13,21 @@
 //   'disconnect', 'log', 'error' { message }
 // `history` keeps the last 60 log and error lines (with the time), including the ones from open() that happen before
 // your 'connect' listener exists, so a tester can show exactly what was sent to the panel and what it answered.
+// 'stuck' { message } fires when a light write gets no answer: the panel stopped answering, no more writes are sent
+// until reconnect() (Chrome runs one HID request per device at a time, so a stuck write holds up everything after it).
 // `initial: true` marks the first report after connecting: every switch, the knob and the lever fire once so an
 // app learns where everything already is (a switch panel's switches stay where they were left).
 import { REPORT_BYTES, INPUT_BYTES, SWITCH_NAMES, decodeInput, looksLikeInput, inputValue, buildReport, decodeReport, toHex } from './protocol.js';
 
 const WRITE_TIMEOUT_MS = 2000;                 // a light write that takes longer than this is reported as an error
+const FIRST_WRITE_DELAY_MS = 300;              // wait this long after opening before the first light write
+export const STUCK_WORDS = 'The panel stopped answering. Unplug it and plug it back in, then click Reconnect.';
 
 export class SwitchPanel extends EventTarget {
   /**
    * @param {HIDDevice} hidDevice  the panel (from navigator.hid)
-   * @param {object} o  { id, number, reverseGear = false, readOnOpen = true }
+   * @param {object} o  { id, number, reverseGear = false, readOnOpen = false, writeTimeoutMs = 2000,
+   *                       firstWriteDelayMs = 300 }
    */
   constructor(hidDevice, o = {}) {
     super();
@@ -30,7 +35,7 @@ export class SwitchPanel extends EventTarget {
     this.id = o.id || 'panel';
     this.number = o.number || 0;               // 1, 2, 3 ... (SwitchPanels gives the lowest free number)
     this.reverseGear = !!o.reverseGear;        // the sources disagree on the gear bits (see protocol.js)
-    this.readOnOpen = o.readOnOpen !== false;  // ask the panel where its switches are when it opens (see open())
+    this.readOnOpen = !!o.readOnOpen;          // ask the panel where its switches are when it opens (off: see readState)
     this.state = { switches: Object.fromEntries(SWITCH_NAMES.map((n) => [n, false])), magneto: null, gear: null };
     this.known = false;                        // true once the panel has told us where its switches are
     this.prev = null;
@@ -41,6 +46,9 @@ export class SwitchPanel extends EventTarget {
     this.lastWrite = null;                     // { bytes, how, reportId, ok, error, at } of the last light write
     this.history = [];                         // recent log/error lines, see the note at the top
     this.writeTimeoutMs = o.writeTimeoutMs || WRITE_TIMEOUT_MS;
+    this.firstWriteDelayMs = o.firstWriteDelayMs ?? FIRST_WRITE_DELAY_MS;
+    this.stuck = false;                        // a write got no answer: nothing more is sent until reconnect()
+    this._ready = false;                       // false until firstWriteDelayMs after open
     this.userData = {};                        // free space for your app
     this._onReport = (e) => this.handleReport(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength));
   }
@@ -51,7 +59,7 @@ export class SwitchPanel extends EventTarget {
   _note(message) {
     const t = new Date();
     this.history.push(`${t.toTimeString().slice(0, 8)}.${String(t.getMilliseconds()).padStart(3, '0')} ${message}`);
-    if (this.history.length > 60) this.history.shift();
+    if (this.history.length > 100) this.history.shift();
   }
   _log(message) { this._note(message); this._emit('log', { message }); }
   // the same error (same `key`) is reported once, not on every retry (the demo retries 20 times a second); every
@@ -73,9 +81,38 @@ export class SwitchPanel extends EventTarget {
     this.featureBytes = this.route.bytes;
     this._log(`open: ${this.hidDevice.productName || 'switch panel'}; gear lights via ${routeWords(this.route)}`);
     this.sent = null;
-    await this._flush();                       // gear lights off, so lights left on by another program go away
-    // SwitchPanels calls readState() right after its 'connect' event, so your listeners are in place first.
+    this._settle();                            // then gear lights off, so lights left on by another program go away
+    // SwitchPanels calls readState() right after its 'connect' event (only with readOnOpen), so your listeners are
+    // in place first.
     return this;
+  }
+
+  // The first light write waits a moment after open (on a real panel a write sent right at open never finished,
+  // and every later request queued up behind it).
+  _settle() {
+    this._ready = false;
+    clearTimeout(this._readyTimer);
+    const go = () => { this._ready = true; return this._flush(); };
+    if (!this.firstWriteDelayMs) return go();
+    return new Promise((res) => { this._readyTimer = setTimeout(() => res(go()), this.firstWriteDelayMs); });
+  }
+
+  /**
+   * After the panel stopped answering: close and reopen the device, then try one light write again.
+   * Resolves with `lastWrite` ({ ok, error, ... }); `stuck` is true again if that write got no answer either.
+   */
+  async reconnect() {
+    this._log('reconnect: closing and opening the device again');
+    try { if (this.hidDevice.opened) await this.hidDevice.close(); } catch (e) { this._note(`reconnect: close failed (${errWords(e)})`); }
+    try { await this.hidDevice.open(); } catch (e) {
+      const error = errWords(e);
+      this._error(`Could not open the panel again (${error}). Unplug it, plug it back in and try again.`);
+      return { ok: false, error };
+    }
+    this.stuck = false; this.sending = false; this.sent = null; this._sentKey = null; this._lastError = null;
+    await this._settle();
+    await this.settled();
+    return this.lastWrite;
   }
 
   // The panel sends a report only when something moves. To learn where the switches already are, we ask for its
@@ -157,7 +194,7 @@ export class SwitchPanel extends EventTarget {
   // One report on its way at a time. Anything set while it travels is sent next (newest wins); a report that
   // matches the last one sent is skipped, so apps can call setGearLights() every frame for free.
   async _flush() {
-    if (this.sending || !this.connected) return;
+    if (this.sending || this.stuck || !this._ready || !this.connected) return;
     const raw = this.raw;
     let data;
     if (raw) data = raw.bytes.slice();
@@ -173,18 +210,19 @@ export class SwitchPanel extends EventTarget {
     const at = new Date();
     const what = `${how === 'output' ? 'sendReport' : 'sendFeatureReport'}(${reportId}, [${toHex(data)}]) ${data.length} byte(s)`;
     try {
-      await this._write(how, reportId, data);
+      const ms = await this._write(how, reportId, data, what);
       this.sent = data.slice(0, REPORT_BYTES);
       this._sentKey = key;
       this._lastError = null;
-      this.lastWrite = { bytes: data, how, reportId, ok: true, error: null, at };
-      this._log(`${what}: accepted`);
+      this.lastWrite = { bytes: data, how, reportId, ok: true, error: null, at, ms };
+      this._log(`${what}: accepted (${ms} ms)`);
     } catch (e) {
       this.sent = null;
       this._sentKey = null;
       const err = errWords(e);
-      this.lastWrite = { bytes: data, how, reportId, ok: false, error: err, at };
+      this.lastWrite = { bytes: data, how, reportId, ok: false, error: err, at, noAnswer: !!e.noAnswer };
       this._error(`Could not set the gear lights: ${what} failed (${err})`, err);
+      if (e.noAnswer) this._stuck(what);
       this.sending = false;
       return;
     }
@@ -192,12 +230,32 @@ export class SwitchPanel extends EventTarget {
     this._flush();                             // something newer may have been set meanwhile
   }
 
+  // A write got no answer. The browser's request is still pending (the timeout only stops waiting), and the browser
+  // runs one request per device at a time, so anything sent now would only queue behind it: stop sending.
+  _stuck(what) {
+    this.stuck = true;
+    this._note(`stuck: ${what} got no answer; nothing more is sent until reconnect()`);
+    this._emit('stuck', { message: STUCK_WORDS });
+  }
+
   // One write with a time limit: a write that never finishes would otherwise block every later write without a word.
-  async _write(how, reportId, data) {
+  // Logs when it started and when it ended; resolves with how many ms it took. A timeout error has noAnswer: true.
+  async _write(how, reportId, data, what = `${how === 'output' ? 'sendReport' : 'sendFeatureReport'}(${reportId}, [${toHex(data)}]) ${data.length} byte(s)`) {
     let timer;
+    const t0 = Date.now();
+    this._note(`start ${what}`);
+    const write = Promise.resolve().then(() => (how === 'output' ? this.hidDevice.sendReport(reportId, data) : this.hidDevice.sendFeatureReport(reportId, data)));
+    let late = false;
+    write.then(() => { if (late) this._note(`late: ${what} finished after ${Date.now() - t0} ms (still waiting for reconnect)`); },
+      (e) => { if (late) this._note(`late: ${what} failed after ${Date.now() - t0} ms (${errWords(e)})`); });
     try {
-      const write = how === 'output' ? this.hidDevice.sendReport(reportId, data) : this.hidDevice.sendFeatureReport(reportId, data);
-      await Promise.race([write, new Promise((_, no) => { timer = setTimeout(() => no(new Error(`no answer within ${this.writeTimeoutMs / 1000} s`)), this.writeTimeoutMs); })]);
+      await Promise.race([write, new Promise((_, no) => {
+        timer = setTimeout(() => { late = true; no(Object.assign(new Error(`no answer within ${this.writeTimeoutMs / 1000} s`), { noAnswer: true })); }, this.writeTimeoutMs);
+      })]);
+      return Date.now() - t0;
+    } catch (e) {
+      this._note(`end ${what} after ${Date.now() - t0} ms: ${errWords(e)}`);
+      throw e;
     } finally { clearTimeout(timer); }
   }
 
@@ -209,17 +267,19 @@ export class SwitchPanel extends EventTarget {
     while (this.sending) await new Promise((r) => setTimeout(r, 2));
     const data = Uint8Array.from(Array.from(bytes, (b) => Math.max(0, Math.min(255, Number(b) | 0))));
     const call = `${how === 'output' ? 'sendReport' : 'sendFeatureReport'}(${reportId}, [${toHex(data)}]) ${data.length} byte(s)`;
+    if (this.stuck) return { ok: false, error: 'not sent: the panel stopped answering (Reconnect first)', call, noAnswer: false, notSent: true };
     this.sending = true;
     try {
-      await this._write(how, reportId, data);
-      this.lastWrite = { bytes: data, how, reportId, ok: true, error: null, at: new Date() };
-      this._log(`try ${call}: accepted`);
-      return { ok: true, error: null, call };
+      const ms = await this._write(how, reportId, data, call);
+      this.lastWrite = { bytes: data, how, reportId, ok: true, error: null, at: new Date(), ms };
+      this._log(`try ${call}: accepted (${ms} ms)`);
+      return { ok: true, error: null, call, ms };
     } catch (e) {
       const error = errWords(e);
-      this.lastWrite = { bytes: data, how, reportId, ok: false, error, at: new Date() };
+      this.lastWrite = { bytes: data, how, reportId, ok: false, error, at: new Date(), noAnswer: !!e.noAnswer };
       this._note(`try ${call}: FAILED (${error})`);
-      return { ok: false, error, call };
+      if (e.noAnswer) this._stuck(call);
+      return { ok: false, error, call, noAnswer: !!e.noAnswer };
     } finally { this.sending = false; this._sentKey = null; this.sent = null; }
   }
 
@@ -246,7 +306,7 @@ export class SwitchPanel extends EventTarget {
   async close() {
     if (this.closed) return;                   // a forget() and an unplug event can both arrive
     this.closed = true;
-    clearTimeout(this._identifyTimer); clearInterval(this._blinkTimer);
+    clearTimeout(this._identifyTimer); clearInterval(this._blinkTimer); clearTimeout(this._readyTimer);
     this.hidDevice.removeEventListener('inputreport', this._onReport);
     try { if (this.hidDevice.opened) await this.hidDevice.close(); } catch { /* already gone */ }
     this._emit('disconnect');

@@ -13,12 +13,13 @@ import { VENDOR_ID, PRODUCT_ID, SWITCHES, MAGNETO, MAGNETO_POSITIONS, GEAR, REPO
 
 const event = (type, props) => Object.assign(new Event(type), props);
 
-// What Chrome would show in HIDDevice.collections for a 1-byte feature report with report id 0 (assumed: we have
-// not seen the real descriptor; the 1 byte comes from the sources).
+// What Chrome shows in HIDDevice.collections for the real panel (read with the demo's "Ask the panel"): 20 switch
+// bits + 4 padding bits in; a 1-byte feature report, report id 0, of 6 light bits (vendor page 0xff00) + 2 padding.
+const range = (page, lo, hi) => ({ isRange: true, usages: [], usageMinimum: ((page << 16) | lo) >>> 0, usageMaximum: ((page << 16) | hi) >>> 0 });
 const COLLECTIONS = [{
   usagePage: 0x0001, usage: 0x0000,
-  inputReports: [{ reportId: 0, items: [{ reportSize: 8, reportCount: INPUT_BYTES }] }],
-  featureReports: [{ reportId: 0, items: [{ reportSize: 8, reportCount: REPORT_BYTES }] }],
+  inputReports: [{ reportId: 0, items: [{ reportSize: 1, reportCount: 20, ...range(0x0009, 1, 20) }, { reportSize: 1, reportCount: 4, isConstant: true, usages: [] }] }],
+  featureReports: [{ reportId: 0, items: [{ reportSize: 1, reportCount: 6, ...range(0xff00, 1, 6) }, { reportSize: 2, reportCount: 1, isConstant: true, usages: [] }] }],
 }];
 
 function makeMock(opts, index) {
@@ -27,17 +28,23 @@ function makeMock(opts, index) {
   set(MAGNETO.OFF, true);
   set(GEAR.DOWN, true);
   const reports = [];                               // every feature report the page sent, newest last
+  let hung = false;
+  let wedged = false;                               // opts.wedgeOnGetFeature: after a get feature, writes hang until reopened
+  let getFeatureCalls = 0;
 
   const hidDevice = new EventTarget();
   Object.assign(hidDevice, {
     vendorId: VENDOR_ID, productId: PRODUCT_ID, productName: 'Switch panel (mock)', opened: false,
     collections: opts.collections || (opts.noDescriptor ? [] : COLLECTIONS),
-    async open() { if (opts.failOpen) throw new DOMException('Failed to open the device.', 'NotAllowedError'); this.opened = true; },
+    opens: 0,
+    async open() { if (opts.failOpen) throw new DOMException('Failed to open the device.', 'NotAllowedError'); this.opened = true; this.opens++; wedged = false; },
     async close() { this.opened = false; },
     async sendFeatureReport(reportId, data) {
       if (!this.opened) throw new DOMException('The device must be opened first.', 'InvalidStateError');
       if (opts.failFeature) throw new DOMException('Failed to write the feature report.', 'NotAllowedError');
-      if (opts.hangFeature) return new Promise(() => {});        // a write that never finishes
+      // a write that never finishes (hangFeature true: every one; 'once': only the first, like a real panel's first
+      // write right at open)
+      if (opts.hangFeature === true || (opts.hangFeature === 'once' && !hung) || wedged) { hung = true; return new Promise(() => {}); }
       const u8 = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength ?? data.length);
       reports.push({ reportId, bytes: u8.slice() });
       await new Promise((r) => setTimeout(r, opts.writeMs ?? 0));   // a real USB write takes a moment
@@ -53,8 +60,12 @@ function makeMock(opts, index) {
     },
     // opts.getFeature: 'state' (default: answers with the switch bytes, as saitek-plugin-xplane documents),
     // 'with-id' (the same with a leading report id 0), 'lights' (answers with the light byte), 'none' (fails)
+    // opts.wedgeOnGetFeature: like the real panel on a Mac behind a USB-C hub: get feature fails, and every write after
+    // it hangs until the device is closed and opened again
     async receiveFeatureReport() {
       if (!this.opened) throw new DOMException('The device must be opened first.', 'InvalidStateError');
+      getFeatureCalls++;
+      if (opts.wedgeOnGetFeature) { wedged = true; throw new DOMException('Failed to receive the feature report.', 'NotAllowedError'); }
       const mode = opts.getFeature || 'state';
       if (mode === 'none') throw new DOMException('Failed to receive the feature report.', 'NotAllowedError');
       const out = mode === 'lights' ? (reports.at(-1)?.bytes || new Uint8Array(1)) : mode === 'with-id' ? Uint8Array.from([0, ...bytes]) : bytes.slice();
@@ -70,6 +81,8 @@ function makeMock(opts, index) {
   return {
     hidDevice, reports, index,
     get bytes() { return bytes.slice(); },
+    /** how many times the page asked for the feature report (receiveFeatureReport) */
+    get getFeatureCalls() { return getFeatureCalls; },
     /** what the real panel's gear lights would show from the last feature report (null before the first) */
     get shown() { const r = reports[reports.length - 1]; return r ? decodeReport(r.bytes) : null; },
     isOn(name) { return !!(bytes[SWITCHES[name][0]] & SWITCHES[name][1]); },
@@ -86,8 +99,8 @@ function makeMock(opts, index) {
 
 /**
  * n pretend panels behind one pretend navigator.hid.
- * opts: { failOpen, failFeature, hangFeature, failOutput, noDescriptor, collections (your own descriptor), writeMs,
- *         getFeature }
+ * opts: { failOpen, failFeature, hangFeature (true | 'once'), wedgeOnGetFeature, failOutput, noDescriptor,
+ *         collections (your own descriptor), writeMs, getFeature }
  */
 export function createMockSwitchPanels(n = 1, opts = {}) {
   const mocks = Array.from({ length: n }, (_, i) => makeMock(opts, i));
