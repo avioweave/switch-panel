@@ -69,7 +69,8 @@ export function step(a, dt) {
   }
 }
 
-// saitek-plugin-xplane names the COWL bit "COWL CLOSE", so switch up = cowl flaps closed (unconfirmed, see README)
+// The panel prints CLOSE above the COWL switch (user manual) and saitek-plugin-xplane names the bit "COWL CLOSE",
+// so switch up = cowl flaps closed
 export const cowlOpen = (a) => !a.switches.COWL;
 export const charging = (a) => hasPower(a) && a.switches.ALT && a.running;
 

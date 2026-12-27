@@ -29,7 +29,7 @@ export const SWITCHES = {
   FUEL: [0, 0x08],           // FUEL PUMP: the electric fuel pump
   DE_ICE: [0, 0x10],         // DE-ICE: removes ice from wings/propeller
   PITOT: [0, 0x20],          // PITOT HEAT: heats the airspeed tube
-  COWL: [0, 0x40],           // COWL flaps: saitek-plugin-xplane calls this bit "COWL CLOSE" (see README)
+  COWL: [0, 0x40],           // COWL flaps: up = CLOSE (printed on the panel; saitek-plugin-xplane: "COWL CLOSE")
   PANEL: [0, 0x80],          // PANEL lights (instrument lighting)
   BEACON: [1, 0x01],         // BEACON: flashing red light
   NAV: [1, 0x02],            // NAV lights: red left wingtip, green right wingtip, white tail

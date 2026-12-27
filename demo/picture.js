@@ -1,89 +1,122 @@
-// picture.js - a simple 2D picture of the switch panel (not to scale; the layout roughly follows product photos)
-// that mirrors what the library reports and what the gear lights were last sent: the magneto knob, the 13
-// switches, the gear lever and the three gear lights.
-// hitTest() turns a click on the picture into a control, so the demo can drive pretend panels with the mouse.
-export const PICTURE_W = 1000, PICTURE_H = 300;
+// picture.js - a simple 2D picture of the switch panel that mirrors what the library reports and what the gear
+// lights were last sent. Not to scale, but laid out like the diagram in the panel's printed user manual:
+//
+//   - the magneto (ignition) knob at the upper left, its positions printed in an arc above it, left to right:
+//     OFF, L, R, BOTH/ALL, START (note: L comes before R on the panel, the opposite of the bit order)
+//   - top row: MASTER BAT. and ALT. side by side in one frame, then AVIONICS MASTER, FUEL PUMP, DE-ICE, PITOT HEAT,
+//     each with "ON" printed above it
+//   - bottom row: COWL on its own at the left ("CLOSE" printed above it), then the word LIGHTS written top to bottom,
+//     then PANEL, BEACON, NAV., STROBE, TAXI, LANDING (the six light switches sit under the top row's six)
+//   - right side: the three LANDING GEAR lights in a triangle (N on top, L and R below), and at the far right the
+//     gear lever with GEAR UP printed above and GEAR DOWN below
+//
+// hitTest() turns a click on the picture into a control, and nearestMagneto() turns a drag around the knob into a
+// position, so the demo can work the switches with the mouse.
+export const PICTURE_W = 1000, PICTURE_H = 330;
 
-const LABELS = {
-  BAT: 'MASTER BAT', ALT: 'MASTER ALT', AVIONICS: 'AVIONICS', FUEL: 'FUEL PUMP', DE_ICE: 'DE-ICE', PITOT: 'PITOT HEAT',
-  COWL: 'COWL', PANEL: 'PANEL', BEACON: 'BEACON', NAV: 'NAV', STROBE: 'STROBE', TAXI: 'TAXI', LANDING: 'LANDING',
-};
 const TOP_ROW = ['BAT', 'ALT', 'AVIONICS', 'FUEL', 'DE_ICE', 'PITOT'];
-const BOTTOM_ROW = ['COWL', 'PANEL', 'BEACON', 'NAV', 'STROBE', 'TAXI', 'LANDING'];
-const SW = { x: 235, gap: 78, w: 60, h: 92, top: 38, bottom: 178 };
-const KNOB = { x: 115, y: 160, r: 40, labelR: 76 };
-const MAG_ANGLES = { OFF: 200, R: 235, L: 270, BOTH: 305, START: 340 };     // degrees, screen coordinates
-const LIGHTS = { nose: [855, 95], left: [825, 150], right: [885, 150], r: 16 };
-const LEVER = { x: 920, y: 40, w: 60, h: 225 };
-const COLOR = { green: '#3dff6e', red: '#ff3b2f', yellow: '#ffd23f', off: '#2a2f35' };
+const LIGHT_ROW = ['PANEL', 'BEACON', 'NAV', 'STROBE', 'TAXI', 'LANDING'];
+const ALL = [...TOP_ROW, 'COWL', ...LIGHT_ROW];
+// the words printed under each switch (one or two lines)
+const NAME = {
+  BAT: ['BAT.'], ALT: ['ALT.'], AVIONICS: ['AVIONICS', 'MASTER'], FUEL: ['FUEL', 'PUMP'], DE_ICE: ['DE-ICE'],
+  PITOT: ['PITOT', 'HEAT'], COWL: ['COWL'], PANEL: ['PANEL'], BEACON: ['BEACON'], NAV: ['NAV.'], STROBE: ['STROBE'],
+  TAXI: ['TAXI'], LANDING: ['LANDING'],
+};
+// the word printed above each switch: "ON" unless listed here (BAT and ALT share one "MASTER" heading instead)
+const ABOVE = { COWL: 'CLOSE', BAT: '', ALT: '' };
 
-const at = (deg, r) => [KNOB.x + Math.cos(deg * Math.PI / 180) * r, KNOB.y + Math.sin(deg * Math.PI / 180) * r];
+const COL = { x0: 380, gap: 80, w: 54 };                    // switch columns (centers at x0 + i * gap)
+const ROW = { top: 30, bottom: 182, h: 120 };               // each row: word above, switch body, name below
+const COWL_X = 255;                                         // COWL's column center
+const KNOB = { x: 135, y: 150, r: 50, labelR: 88 };
+const MAG_ANGLES = { OFF: 205, L: 237, R: 270, BOTH: 303, START: 335 };   // degrees, screen coordinates (270 = up)
+const MAG_TEXT = { BOTH: 'BOTH/ALL' };
+const LIGHTS = { nose: [858, 135], left: [832, 186], right: [884, 186], r: 15 };
+const LEVER = { x: 930, y: 45, w: 50, h: 240 };
+const COLOR = { green: '#3dff6e', red: '#ff3b2f', yellow: '#ffd23f', off: '#2a2f35' };
+const TEXT = '#c9d1d9', DIM = '#8b949e', LIT = '#ffd166';
+
+const rad = (deg) => deg * Math.PI / 180;
+const at = (deg, r) => [KNOB.x + Math.cos(rad(deg)) * r, KNOB.y + Math.sin(rad(deg)) * r];
 const inBox = (b, x, y) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+const columnX = (name) => (name === 'COWL' ? COWL_X
+  : COL.x0 + COL.gap * (TOP_ROW.includes(name) ? TOP_ROW.indexOf(name) : LIGHT_ROW.indexOf(name)));
+// the clickable box of one switch: from the word above it to the name under it
 function switchBox(name) {
-  let i = TOP_ROW.indexOf(name);
-  if (i >= 0) return { x: SW.x + i * SW.gap, y: SW.top, w: SW.w, h: SW.h };
-  i = BOTTOM_ROW.indexOf(name);
-  return { x: SW.x + i * SW.gap, y: SW.bottom, w: SW.w, h: SW.h };
+  const y = TOP_ROW.includes(name) ? ROW.top : ROW.bottom;
+  return { x: columnX(name) - COL.w / 2, y, w: COL.w, h: ROW.h };
 }
 
 /**
  * Draw the panel.
- * view: { state: panel.state ({ switches, magneto, gear }), known: boolean (false = switch positions not reported
- *         yet, drawn as "?"), shown: { nose, left, right } light colors | null }
+ * view: { state: { switches, magneto, gear } (like panel.state; magneto / gear null = not known yet, drawn as "?"),
+ *         known: boolean (false = the switch positions were not reported yet, drawn as "?"),
+ *         sure: { NAME: true } switches known anyway (set on screen), shown: { nose, left, right } colors | null }
  */
 export function drawPicture(ctx, view) {
   const st = view.state || { switches: {}, magneto: null, gear: null };
   const known = view.known !== false;
+  const sure = view.sure || {};
   const shown = view.shown || { nose: 'off', left: 'off', right: 'off' };
   ctx.save();
   ctx.fillStyle = '#16191d'; roundRect(ctx, 0, 0, PICTURE_W, PICTURE_H, 18); ctx.fill();
   ctx.strokeStyle = '#3a4048'; ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
-  // magneto knob: five labels in an arc, the pointer aims at the reported position
+  // magneto knob: the five positions printed in an arc; the knob's bar (like a key) points at the reported one
   for (const [pos, deg] of Object.entries(MAG_ANGLES)) {
     const [x, y] = at(deg, KNOB.labelR);
-    ctx.fillStyle = st.magneto === pos ? '#ffd166' : '#8b949e';
-    ctx.font = `${st.magneto === pos ? 700 : 500} 14px system-ui, sans-serif`;
-    ctx.fillText(pos, x, y);
+    ctx.strokeStyle = DIM; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(...at(deg, KNOB.r + 9)); ctx.lineTo(...at(deg, KNOB.r + 19)); ctx.stroke();
+    ctx.fillStyle = st.magneto === pos ? LIT : TEXT;
+    ctx.font = `${st.magneto === pos ? 800 : 600} 14px system-ui, sans-serif`;
+    ctx.fillText(MAG_TEXT[pos] || pos, x, y);
   }
-  ctx.fillStyle = '#8b949e'; ctx.font = '600 11px system-ui'; ctx.fillText('MAGNETOS', KNOB.x, KNOB.y + 62);
+  disc(ctx, KNOB.x, KNOB.y, KNOB.r + 3, '#0b0d10');
   disc(ctx, KNOB.x, KNOB.y, KNOB.r, '#2b3036');
   if (st.magneto) {
-    const [px, py] = at(MAG_ANGLES[st.magneto], KNOB.r - 6);
-    ctx.strokeStyle = '#f0f0f0'; ctx.lineWidth = 6; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(KNOB.x, KNOB.y); ctx.lineTo(px, py); ctx.stroke();
-  } else { ctx.fillStyle = '#8b949e'; ctx.font = '16px system-ui'; ctx.fillText('?', KNOB.x, KNOB.y); }
+    ctx.save(); ctx.translate(KNOB.x, KNOB.y); ctx.rotate(rad(MAG_ANGLES[st.magneto]));
+    ctx.fillStyle = '#d0d7de'; roundRect(ctx, -KNOB.r + 8, -11, 2 * KNOB.r - 16, 22, 8); ctx.fill();   // the grip
+    ctx.fillStyle = '#ff7b3a';                                                                         // its pointer
+    ctx.beginPath(); ctx.moveTo(KNOB.r - 6, 0); ctx.lineTo(KNOB.r - 20, -8); ctx.lineTo(KNOB.r - 20, 8); ctx.fill();
+    ctx.restore();
+  } else { ctx.fillStyle = DIM; ctx.font = '22px system-ui'; ctx.fillText('?', KNOB.x, KNOB.y); }
 
-  // the 13 switches; MASTER BAT and MASTER ALT are red on real airplanes, so they are red here too
-  ctx.fillStyle = '#8b949e'; ctx.font = '600 11px system-ui';
-  ctx.fillText('LIGHTS', SW.x + 3.5 * SW.gap + SW.w / 2, SW.bottom - 14);   // over PANEL ... LANDING
-  for (const name of [...TOP_ROW, ...BOTTOM_ROW]) {
-    const b = switchBox(name);
-    toggle(ctx, b, LABELS[name], known ? !!st.switches[name] : null, name === 'BAT' || name === 'ALT');
+  // the MASTER frame around BAT and ALT, and the word LIGHTS down the left of the light switches
+  const m = { x: columnX('BAT') - COL.w / 2 - 6, w: COL.gap + COL.w + 12 };
+  ctx.strokeStyle = '#59616b'; ctx.lineWidth = 1.5; ctx.strokeRect(m.x, ROW.top + 8, m.w, ROW.h - 34);
+  ctx.fillStyle = '#16191d'; ctx.fillRect(m.x + m.w / 2 - 36, ROW.top, 72, 16);
+  ctx.fillStyle = TEXT; ctx.font = '700 12px system-ui'; ctx.fillText('MASTER', m.x + m.w / 2, ROW.top + 8);
+  ctx.font = '700 11px system-ui';
+  [...'LIGHTS'].forEach((c, i) => ctx.fillText(c, COL.x0 - COL.gap / 2 - 6, ROW.bottom + 50 + (i - 2.5) * 13));
+  // the 13 switches; MASTER BAT and ALT are drawn red, like the master switch in many real airplanes
+  for (const name of ALL) {
+    const on = known || sure[name] ? !!st.switches[name] : null;
+    toggle(ctx, switchBox(name), name in ABOVE ? ABOVE[name] : 'ON', NAME[name], on, name === 'BAT' || name === 'ALT');
   }
 
   // gear lights: nose on top, left and right below, like the wheels seen from above
-  ctx.fillStyle = '#8b949e'; ctx.font = '600 11px system-ui'; ctx.fillText('GEAR', LIGHTS.nose[0], LIGHTS.nose[1] - 32);
+  ctx.fillStyle = TEXT; ctx.font = '700 11px system-ui'; ctx.fillText('LANDING GEAR', LIGHTS.nose[0], LIGHTS.nose[1] - 36);
   for (const w of ['nose', 'left', 'right']) {
     const [x, y] = LIGHTS[w];
     disc(ctx, x, y, LIGHTS.r + 3, '#0b0d10');
     disc(ctx, x, y, LIGHTS.r, COLOR[shown[w]] || COLOR.off);
-    ctx.fillStyle = shown[w] === 'off' ? '#8b949e' : '#000'; ctx.font = '700 11px system-ui';
+    ctx.fillStyle = shown[w] === 'off' ? DIM : '#000'; ctx.font = '700 11px system-ui';
     ctx.fillText(w[0].toUpperCase(), x, y);
   }
 
-  // gear lever: a wheel-shaped handle, up or down
-  ctx.fillStyle = '#8b949e'; ctx.font = '600 11px system-ui';
-  ctx.fillText('UP', LEVER.x + LEVER.w / 2, LEVER.y + 8);
-  ctx.fillText('DOWN', LEVER.x + LEVER.w / 2, LEVER.y + LEVER.h - 6);
+  // gear lever: a wheel-shaped handle in a slot, up or down
   const cx = LEVER.x + LEVER.w / 2;
-  ctx.fillStyle = '#2b3036'; ctx.fillRect(cx - 5, LEVER.y + 24, 10, LEVER.h - 50);
-  if (known && st.gear) {
-    const y = st.gear === 'up' ? LEVER.y + 50 : LEVER.y + LEVER.h - 45;
-    ctx.strokeStyle = '#d0d7de'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(cx, LEVER.y + LEVER.h / 2); ctx.lineTo(cx, y); ctx.stroke();
-    disc(ctx, cx, y, 19, '#e6edf3'); disc(ctx, cx, y, 8, '#59616b');      // the handle looks like a little wheel
-  } else { ctx.fillStyle = '#8b949e'; ctx.font = '16px system-ui'; ctx.fillText('?', cx, LEVER.y + LEVER.h / 2); }
+  ctx.fillStyle = TEXT; ctx.font = '700 11px system-ui';
+  ctx.fillText('GEAR UP', cx, LEVER.y - 22);
+  ctx.fillText('GEAR DOWN', cx - 4, LEVER.y + LEVER.h + 22);
+  ctx.fillStyle = '#0b0d10'; roundRect(ctx, cx - 7, LEVER.y + 10, 14, LEVER.h - 20, 7); ctx.fill();
+  if (st.gear) {
+    const y = st.gear === 'up' ? LEVER.y + 34 : LEVER.y + LEVER.h - 34;
+    ctx.fillStyle = '#e6edf3'; roundRect(ctx, cx - 24, y - 16, 48, 32, 8); ctx.fill();   // the handle, like a wheel
+    ctx.fillStyle = '#59616b'; roundRect(ctx, cx - 24, y - 3, 48, 6, 3); ctx.fill();
+  } else { ctx.fillStyle = DIM; ctx.font = '22px system-ui'; ctx.fillText('?', cx, LEVER.y + LEVER.h / 2); }
   ctx.restore();
 }
 
@@ -93,34 +126,54 @@ export function hitTest(x, y) {
     const [lx, ly] = at(deg, KNOB.labelR);
     if (Math.hypot(x - lx, y - ly) < 22) return { kind: 'magneto', position: pos };
   }
-  for (const name of [...TOP_ROW, ...BOTTOM_ROW]) if (inBox(switchBox(name), x, y)) return { kind: 'switch', name };
-  if (inBox(LEVER, x, y)) return { kind: 'gear', position: y < LEVER.y + LEVER.h / 2 ? 'up' : 'down' };
+  if (Math.hypot(x - KNOB.x, y - KNOB.y) <= KNOB.r + 4) return { kind: 'knob' };   // grab the knob to turn it
+  for (const name of ALL) if (inBox(switchBox(name), x, y)) return { kind: 'switch', name };
+  if (inBox({ x: LEVER.x - 10, y: LEVER.y, w: LEVER.w + 20, h: LEVER.h }, x, y)) return { kind: 'gear', position: gearAt(y) };
   return null;
 }
+
+/** Dragging the knob: the position printed nearest the pointer's direction (null right at the middle). */
+export function nearestMagneto(x, y) {
+  if (Math.hypot(x - KNOB.x, y - KNOB.y) < 12) return null;
+  const deg = (Math.atan2(y - KNOB.y, x - KNOB.x) * 180 / Math.PI + 360) % 360;
+  let best = null, dist = Infinity;
+  for (const [pos, a] of Object.entries(MAG_ANGLES)) {
+    const d = Math.abs(((deg - a + 540) % 360) - 180);
+    if (d < dist) { best = pos; dist = d; }
+  }
+  return best;
+}
+
+/** Dragging the lever: the upper half of its slot is UP, the lower half DOWN. */
+export const gearAt = (y) => (y < LEVER.y + LEVER.h / 2 ? 'up' : 'down');
 
 // Where each control's middle is, for tests that click the picture.
 export function controlPoint(kind, name) {
   if (kind === 'magneto') return at(MAG_ANGLES[name], KNOB.labelR);
+  if (kind === 'knob') return [KNOB.x, KNOB.y];
   if (kind === 'switch') { const b = switchBox(name); return [b.x + b.w / 2, b.y + b.h / 2]; }
-  if (kind === 'gear') return [LEVER.x + LEVER.w / 2, name === 'up' ? LEVER.y + 50 : LEVER.y + LEVER.h - 45];
+  if (kind === 'gear') return [LEVER.x + LEVER.w / 2, name === 'up' ? LEVER.y + 34 : LEVER.y + LEVER.h - 34];
   if (kind === 'light') return LIGHTS[name];
   return null;
 }
 
 // ---------------------------------------------------------------- drawing helpers
-// A toggle switch: label on top, a lever that points up (ON) or down (off), "?" while unknown.
-function toggle(ctx, b, label, on, red) {
-  ctx.fillStyle = '#c9d1d9'; ctx.font = '600 10px system-ui';
-  ctx.fillText(label, b.x + b.w / 2, b.y + 8);
-  ctx.fillStyle = '#0f1216'; roundRect(ctx, b.x + 14, b.y + 20, b.w - 28, b.h - 26, 6); ctx.fill();
-  const cx = b.x + b.w / 2, cy = b.y + 20 + (b.h - 26) / 2;
-  disc(ctx, cx, cy, 9, '#3a4048');
-  if (on === null) { ctx.fillStyle = '#8b949e'; ctx.font = '14px system-ui'; ctx.fillText('?', cx, cy); return; }
-  const tipY = on ? b.y + 30 : b.y + b.h - 14;
+// A toggle switch: "ON" (or CLOSE) printed above, the name under it, a lever pointing up (on) or down, "?" unknown.
+function toggle(ctx, b, above, name, on, red) {
+  const cx = b.x + b.w / 2, body = { y: b.y + 20, h: 62 };
+  if (above) {
+    ctx.fillStyle = on ? LIT : DIM; ctx.font = `${on ? 800 : 600} 11px system-ui`;
+    ctx.fillText(above, cx, b.y + 9);
+  }
+  ctx.fillStyle = TEXT; ctx.font = '600 11px system-ui';
+  name.forEach((line, i) => ctx.fillText(line, cx, body.y + body.h + 14 + i * 13));
+  ctx.fillStyle = '#0f1216'; roundRect(ctx, cx - 14, body.y, 28, body.h, 6); ctx.fill();
+  const cy = body.y + body.h / 2;
+  disc(ctx, cx, cy, 8, '#3a4048');
+  if (on === null) { ctx.fillStyle = TEXT; ctx.font = '700 15px system-ui'; ctx.fillText('?', cx, cy); return; }
+  const tipY = on ? body.y + 8 : body.y + body.h - 8;
   ctx.strokeStyle = red ? '#d9433b' : '#d0d7de'; ctx.lineWidth = 8; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, tipY); ctx.stroke();
-  ctx.fillStyle = on ? '#ffd166' : '#59616b'; ctx.font = '700 9px system-ui';
-  ctx.fillText(on ? 'ON' : 'OFF', b.x + b.w - 8, on ? b.y + 30 : b.y + b.h - 12);
 }
 
 function disc(ctx, x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }

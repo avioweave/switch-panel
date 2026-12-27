@@ -90,7 +90,25 @@ await click('#preview', 'switch', 'BAT');
 await wait(4500);
 s = await page.evaluate(() => demo.previewBus.panels[0].shown);
 check('battery back on: gear comes down, three green', Object.values(s).every((c) => c === 'green'), JSON.stringify(s));
+// drag the knob around (OFF ... START) and the gear lever, like a hand would
+async function drag(selector, from, to) {
+  const a = await point(selector, ...from), b = await point(selector, ...to);
+  await page.mouse.move(...a); await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8);
+  await page.mouse.up();
+}
+await drag('#preview', ['knob'], ['magneto', 'L']);
+await wait(200);
+s = await page.evaluate(() => ({ mag: demo.preview.state.magneto, rpm: Math.round(demo.plane.rpm) }));
+check('drag the knob toward L: magneto L (engine on one magneto)', s.mag === 'L', JSON.stringify(s));
+await click('#preview', 'magneto', 'BOTH');
+await drag('#preview', ['gear', 'down'], ['gear', 'up']);
+await wait(200);
+check('drag the gear lever up: lever up', await page.evaluate(() => demo.preview.state.gear === 'up'));
+await drag('#preview', ['gear', 'up'], ['gear', 'down']);
+await wait(4500);
 await page.screenshot({ path: `${out}/demo-preview.png`, fullPage: true });
+await page.locator('#preview').screenshot({ path: `${out}/picture-preview.png` });
 
 // ---- 2. ?mock=1: two pretend panels through Connect
 await page.goto(base + '?mock=1');
@@ -124,6 +142,34 @@ await page.click('#panelList .card:nth-child(1) .forget');
 await wait();
 check('Disconnect & forget removes the card', await page.evaluate(() => document.querySelectorAll('#panelList .card').length === 1));
 
+// ---- 2b. ?mock=1&asreal=1: a panel's picture works like a real panel's (clicks drive the airplane directly, the
+// picture changes, and the hardware's own report takes over again)
+await page.goto(base + '?mock=1&panels=1&asreal=1');
+await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
+await page.click('#connect');
+await page.waitForFunction(() => document.querySelectorAll('#panelList .card').length === 1, null, { timeout: 10000 });
+await wait(200);
+const rc = '#panelList .card canvas';
+// the switch lever's tip, just under the "ON" word: light gray when the switch is up, dark when down
+async function leverUp(name) {
+  const [x, y] = await page.evaluate(async (n) => (await import('./demo/picture.js')).controlPoint('switch', n), name);
+  const p = await pixel(rc, Math.round(x), Math.round(y - 30));
+  return p[0] > 150;
+}
+check('real-style picture: NAV drawn down before the click', !(await leverUp('NAV')));
+await click(rc, 'switch', 'NAV');
+await click(rc, 'magneto', 'R');
+await click(rc, 'gear', 'up');
+await wait(200);
+s = await page.evaluate(() => ({ nav: demo.plane.switches.NAV, mag: demo.plane.magneto, lever: demo.plane.lever, mockNav: demo.bus.panels[0].isOn('NAV'), view: demo.viewState(demo.panels.panels[0]) }));
+check('on-screen clicks drive the airplane, not the panel', s.nav && s.mag === 'R' && s.lever === 'up' && !s.mockNav, JSON.stringify(s));
+check('the picture follows the on-screen clicks', s.view.switches.NAV && s.view.magneto === 'R' && s.view.gear === 'up' && await leverUp('NAV'));
+await page.evaluate(() => { const m = demo.bus.panels[0]; m.flip('NAV', true); m.flip('NAV', false); m.setMagneto('BOTH'); m.setGear('up'); m.setGear('down'); });
+await wait(200);
+s = await page.evaluate(() => ({ nav: demo.plane.switches.NAV, mag: demo.plane.magneto, lever: demo.plane.lever, view: demo.viewState(demo.panels.panels[0]) }));
+check('hardware moves override the on-screen settings', !s.nav && s.mag === 'BOTH' && s.lever === 'down' && !s.view.switches.NAV && s.view.magneto === 'BOTH' && s.view.gear === 'down', JSON.stringify(s));
+check('real-style picture: NAV drawn down again', !(await leverUp('NAV')));
+
 // ---- 3. ?mock=1&read=0: the panel does not answer, so the page waits for the first flip
 await page.goto(base + '?mock=1&panels=1&read=0');
 await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
@@ -133,6 +179,7 @@ await wait(200);
 s = await page.evaluate(() => ({ known: demo.panels.panels[0].known, hint: document.querySelector('#panelList .hint').textContent }));
 check('unanswered panel: positions unknown, hint says flip any switch', !s.known && /Flip any switch/.test(s.hint), JSON.stringify(s));
 await page.screenshot({ path: `${out}/demo-unknown.png`, fullPage: false });
+await page.locator('#panelList .card canvas').screenshot({ path: `${out}/picture-unknown.png` });
 await click('#panelList .card canvas', 'switch', 'TAXI');
 await wait(200);
 s = await page.evaluate(() => ({ known: demo.panels.panels[0].known, taxi: demo.plane.switches.TAXI, mag: demo.plane.magneto, lever: demo.plane.lever }));
