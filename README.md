@@ -18,8 +18,8 @@ to.
 **Live demo:** https://lewismoten.github.io/avioweave-switch-panel/ (Chrome or Edge; works without a panel too)
 
 > Status: 0.2.0. Built from published protocol notes and tested against pretend (mock) panels. Tested on one real
-> panel so far, on macOS + Chrome through a USB-C hub (see Tested hardware): the switches report, and the gear
-> lights and Identify work. Windows and Linux are not tested yet; see "Not confirmed yet" for what is still open.
+> panel so far, on macOS + Chrome through a USB-C hub (see Tested hardware): the switches and the gear lever report
+> (the lever's direction is correct), and the gear lights and Identify work. Windows and Linux are not tested yet; see "Not confirmed yet" for what is still open.
 
 ## What the panel is
 
@@ -61,7 +61,7 @@ has only run against the pretend panels.
 
 | System | Status |
 | --- | --- |
-| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); **Gear lights confirmed** (December 2026, through a USB-C hub, version 0.2.0): green at connect with the gear down, red while the gear travels up then off, red while it travels down then green; N green + N red together = yellow. **Identify confirmed**: the nose light blinks yellow for about 3 seconds. Asking the panel for its feature report (Read back) made every later light write stop answering until a replug, so the library never asks by itself. See "Seen on a real panel" below. |
+| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); **Gear lights confirmed** (December 2026, through a USB-C hub, version 0.2.0): green at connect with the gear down, red while the gear travels up then off, red while it travels down then green; N green + N red together = yellow. **Identify confirmed**: the nose light blinks yellow for about 3 seconds. **Gear lever direction confirmed**: lowering the lever reads as gear down (lights red, then green) and raising it reads as gear up (red, then off), so `reverseGear` is not needed. Asking the panel for its feature report (Read back) made every later light write stop answering until a replug, so the library never asks by itself. See "Seen on a real panel" below. |
 | Windows + Chrome/Edge | Not yet tested on real hardware. |
 | Linux + Chrome (udev rule) | Not yet tested on real hardware. |
 
@@ -439,6 +439,8 @@ Model JU0023, macOS + Chrome, plugged in through a USB-C hub, library version 0.
 - The gear lights work with `sendFeatureReport(0, [lights])`, one byte, the descriptor's own form: green at connect
   with the gear down; gear up: red while it travels, then off; gear down: red, then green when done. N green and N red
   together show yellow.
+- The gear lever direction is right: lowering the lever reads as gear down (the lights go red, then green) and
+  raising it reads as gear up (red, then off). Bit `0x04` = UP and `0x08` = DOWN, as fpanels says; no `reverseGear`.
 - Identify works: panel 1's nose light blinks yellow (green and red together) for about 3 seconds.
 - The lights are very bright. There is no brightness control: the feature report holds only the six on/off bits.
 - "Try all ways" on a fresh connection with byte `07`: `sendFeatureReport(0, [07])` (1 byte) was accepted in 3 ms.
@@ -481,8 +483,9 @@ always 0, as the sources said. The pretend panel answers with this same descript
 - The 13 switch bits, the five magneto bits, the six light bits and the one-byte light report: fpanels and
   saitek-plugin-xplane agree.
 - **Gear lever bits:** fpanels and the main "Read" table of saitek-plugin-xplane say `0x04` = UP, `0x08` = DOWN. A
-  second ("Get Feature") table in the same xplane file lists them the other way round. We follow the two that agree;
-  `reverseGear` swaps it.
+  second ("Get Feature") table in the same xplane file lists them the other way round. We follow the two that agree,
+  and the real panel matches them (seen on a real panel: lever down reads `'down'`, lever up reads `'up'`);
+  `reverseGear` swaps it if another panel ever differs.
 - **COWL meaning:** xplane names the bit "COWL CLOSE" and the user manual's diagram prints CLOSE above the switch, so
   up = cowl flaps closed; fpanels only says "COWL". The library reports the bit as it is (`COWL: true` = switch up).
 - **Magneto R and L:** fpanels and xplane both list `0x40` = R and `0x80` = L. The real panel prints OFF, R, L,
@@ -498,7 +501,6 @@ always 0, as the sources said. The pretend panel answers with this same descript
 - Whether `receiveFeatureReport(0)` ever returns the switch positions (on the real panel it failed and stalled the
   light writes, so the library doesn't ask).
 - Whether the panel sends a report by itself when it is opened (the library does not rely on it).
-- The gear lever direction described above.
 - Logitech's spec-page model number for this panel (the tested panel's label says JU0023).
 
 ### Sources
@@ -544,8 +546,8 @@ and what you saw.
 6. Turn the magneto knob through OFF, R, L, BOTH, START (the order printed on the panel) and back. The picture's pointer follows. Note whether the
    real knob springs back from START by itself.
 7. Move the gear lever up. In the picture the lever goes up; the real lights turn red for about 3 seconds, then go
-   dark. Move it down: red, then three green (confirmed on the real panel). If the picture's lever goes the opposite
-   way, note it (the fix is `reverseGear`).
+   dark. Move it down: red, then three green (confirmed on the real panel, lever direction included). If the
+   picture's lever goes the opposite way, note it (the fix is `reverseGear`).
 8. Flip MASTER BAT off. The real gear lights go dark. Move the lever: the lights stay dark. Flip MASTER BAT on: the
    gear catches up (red, then green or dark).
 9. Click **Identify**. The real nose light blinks yellow (green and red together; confirmed on the real panel)
