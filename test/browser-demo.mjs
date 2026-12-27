@@ -126,7 +126,7 @@ v = await view();
 check('3D view: wheels part way and gear doors open during the transit', v.gear.nose > 0 && v.gear.nose < 1 && v.doors.left > 0.5, JSON.stringify({ gear: v.gear, doors: v.doors }));
 s = await page.evaluate(() => demo.partItems(demo.plane).find(([n]) => n === 'Wheels')[1]);
 check('word list: wheels moving during the transit', /nose moving/.test(s), s);
-await wait(3500);
+await page.waitForFunction(() => Object.values(demo.plane.gear).every((g) => g === 0) && Object.values(demo.previewBus.panels[0].shown || {}).every((c) => c === 'off'), null, { timeout: 60000 }).catch(() => {});   // the airplane's 50 ms timer runs slow on a busy machine: wait for the gear, not the clock
 s = await page.evaluate(() => demo.previewBus.panels[0].shown);
 check('gear up and stowed: lights off', Object.values(s).every((c) => c === 'off'), JSON.stringify(s));
 s = await page.evaluate(() => demo.partItems(demo.plane).find(([n]) => n === 'Wheels')[1]);
@@ -145,7 +145,7 @@ await wait(1000);
 s = await page.evaluate(() => ({ lights: demo.previewBus.panels[0].shown, gear: { ...demo.plane.gear } }));
 check('battery off: gear stays up, lights dark', Object.values(s.lights).every((c) => c === 'off') && s.gear.nose === 0, JSON.stringify(s));
 await click('#preview', 'switch', 'BAT');
-await wait(4500);
+await page.waitForFunction(() => Object.values(demo.plane.gear).every((g) => g === 1) && Object.values(demo.previewBus.panels[0].shown || {}).every((c) => c === 'green'), null, { timeout: 60000 }).catch(() => {});
 s = await page.evaluate(() => demo.previewBus.panels[0].shown);
 check('battery back on: gear comes down, three green', Object.values(s).every((c) => c === 'green'), JSON.stringify(s));
 // drag the knob around (OFF ... START) and the gear lever, like a hand would
@@ -164,7 +164,7 @@ await drag('#preview', ['gear', 'down'], ['gear', 'up']);
 await wait(200);
 check('drag the gear lever up: lever up', await page.evaluate(() => demo.preview.state.gear === 'up'));
 await drag('#preview', ['gear', 'up'], ['gear', 'down']);
-await wait(4500);
+await page.waitForFunction(() => Object.values(demo.plane.gear).every((g) => g === 1) && Object.values(demo.previewBus.panels[0].shown || {}).every((c) => c === 'green'), null, { timeout: 60000 }).catch(() => {});
 await page.screenshot({ path: `${out}/demo-preview.png`, fullPage: true });
 await page.locator('#preview').screenshot({ path: `${out}/picture-preview.png` });
 // paint: every pattern and palette renders, marks contrast with the base
