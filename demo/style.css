@@ -8,6 +8,13 @@ button:hover { background: #30363d; }
 .card { margin: 14px 0; padding: 10px 12px; border: 1px solid #30363d; border-radius: 10px; background: #0f141a; }
 .card h3 { display: inline-block; margin: 0 8px 6px 0; }
 canvas { display: block; width: 100%; max-width: 1000px; height: auto; touch-action: none; }
+.side canvas { max-width: 760px; border-radius: 10px; }
+.legend { list-style: none; padding: 0; margin: 8px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 16px; font-size: 13px; }
+.legend li { color: #8b949e; }
+.legend li b { color: #c9d1d9; }
+.legend li .state { font-family: ui-monospace, monospace; color: #c9d1d9; }
+.legend li.on .state { color: #ffd166; font-weight: 700; }
+.legend .why { display: block; font-size: 12px; }
 .plane { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .plane canvas { width: 420px; max-width: 100%; border-radius: 10px; }
 .systems { flex: 1; min-width: 320px; border-collapse: collapse; font-size: 13px; }

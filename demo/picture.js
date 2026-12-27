@@ -7,8 +7,10 @@
 //     each with "ON" printed above it
 //   - bottom row: COWL on its own at the left ("CLOSE" printed above it), then the word LIGHTS written top to bottom,
 //     then PANEL, BEACON, NAV., STROBE, TAXI, LANDING (the six light switches sit under the top row's six)
-//   - right side: the three LANDING GEAR lights in a triangle (N on top, L and R below), and at the far right the
-//     gear lever with GEAR UP printed above and GEAR DOWN below
+//   - right side: the three LANDING GEAR lights (N on top, L and R below) inside a printed triangle with cut-off
+//     tips, a printed line up to the words LANDING GEAR, and at the far right the gear lever with GEAR UP printed
+//     above (joined to the lever by a printed line on the right) and GEAR DOWN below
+//   - BOTH/ALL is printed underlined (seen on a real panel, like the triangle and the two lines)
 //
 // hitTest() turns a click on the picture into a control, and nearestMagneto() turns a drag around the knob into a
 // position, so the demo can work the switches with the mouse.
@@ -32,7 +34,8 @@ const COWL_X = 255;                                         // COWL's column cen
 const KNOB = { x: 135, y: 150, r: 50, labelR: 88 };
 const MAG_ANGLES = { OFF: 205, L: 237, R: 270, BOTH: 303, START: 335 };   // degrees, screen coordinates (270 = up)
 const MAG_TEXT = { BOTH: 'BOTH/ALL' };
-const LIGHTS = { nose: [858, 135], left: [832, 186], right: [884, 186], r: 15 };
+const LIGHTS = { nose: [858, 140], left: [832, 190], right: [884, 190], r: 15 };
+const LIGHT_FRAME = { top: 96, left: 790, right: 926, bottom: 218 };   // the printed triangle around the lights
 const LEVER = { x: 930, y: 45, w: 50, h: 240 };
 const COLOR = { green: '#3dff6e', red: '#ff3b2f', yellow: '#ffd23f', off: '#2a2f35' };
 const TEXT = '#c9d1d9', DIM = '#8b949e', LIT = '#ffd166';
@@ -72,6 +75,11 @@ export function drawPicture(ctx, view) {
     ctx.fillStyle = st.magneto === pos ? LIT : TEXT;
     ctx.font = `${st.magneto === pos ? 800 : 600} 14px system-ui, sans-serif`;
     ctx.fillText(MAG_TEXT[pos] || pos, x, y);
+    if (pos === 'BOTH') {                              // the panel prints BOTH/ALL underlined
+      const w = ctx.measureText(MAG_TEXT[pos]).width;
+      ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x - w / 2, y + 9); ctx.lineTo(x + w / 2, y + 9); ctx.stroke();
+    }
   }
   disc(ctx, KNOB.x, KNOB.y, KNOB.r + 3, '#0b0d10');
   disc(ctx, KNOB.x, KNOB.y, KNOB.r, '#2b3036');
@@ -96,8 +104,14 @@ export function drawPicture(ctx, view) {
     toggle(ctx, switchBox(name), name in ABOVE ? ABOVE[name] : 'ON', NAME[name], on, name === 'BAT' || name === 'ALT');
   }
 
-  // gear lights: nose on top, left and right below, like the wheels seen from above
-  ctx.fillStyle = TEXT; ctx.font = '700 11px system-ui'; ctx.fillText('LANDING GEAR', LIGHTS.nose[0], LIGHTS.nose[1] - 36);
+  // gear lights: nose on top, left and right below, like the wheels seen from above, inside a printed triangle with
+  // cut-off tips; a printed line joins the words LANDING GEAR to the triangle
+  const [nx, ny] = LIGHTS.nose;
+  ctx.fillStyle = TEXT; ctx.font = '700 11px system-ui'; ctx.fillText('LANDING GEAR', nx, LIGHT_FRAME.top - 34);
+  ctx.strokeStyle = '#8b949e'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(nx, LIGHT_FRAME.top - 26); ctx.lineTo(nx, LIGHT_FRAME.top); ctx.stroke();
+  chamferedTriangle(ctx, [nx, LIGHT_FRAME.top], [LIGHT_FRAME.left, LIGHT_FRAME.bottom], [LIGHT_FRAME.right, LIGHT_FRAME.bottom], 12);
+  ctx.stroke();
   for (const w of ['nose', 'left', 'right']) {
     const [x, y] = LIGHTS[w];
     disc(ctx, x, y, LIGHTS.r + 3, '#0b0d10');
@@ -110,6 +124,9 @@ export function drawPicture(ctx, view) {
   const cx = LEVER.x + LEVER.w / 2;
   ctx.fillStyle = TEXT; ctx.font = '700 11px system-ui';
   ctx.fillText('GEAR UP', cx, LEVER.y - 22);
+  // the printed line on the right that joins GEAR UP to the lever's slot
+  ctx.strokeStyle = '#8b949e'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(cx + 30, LEVER.y - 22); ctx.lineTo(cx + 36, LEVER.y - 22); ctx.lineTo(cx + 36, LEVER.y + 14); ctx.lineTo(cx + 9, LEVER.y + 14); ctx.stroke();
   ctx.fillText('GEAR DOWN', cx - 4, LEVER.y + LEVER.h + 22);
   ctx.fillStyle = '#0b0d10'; roundRect(ctx, cx - 7, LEVER.y + 10, 14, LEVER.h - 20, 7); ctx.fill();
   if (st.gear) {
@@ -174,6 +191,13 @@ function toggle(ctx, b, above, name, on, red) {
   const tipY = on ? body.y + 8 : body.y + body.h - 8;
   ctx.strokeStyle = red ? '#d9433b' : '#d0d7de'; ctx.lineWidth = 8; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, tipY); ctx.stroke();
+}
+
+// A triangle outline whose three tips are cut off straight (`cut` pixels along each side from every corner).
+function chamferedTriangle(ctx, a, b, c, cut) {
+  const toward = (p, q) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); return [p[0] + (q[0] - p[0]) * cut / d, p[1] + (q[1] - p[1]) * cut / d]; };
+  const pts = [toward(a, b), toward(b, a), toward(b, c), toward(c, b), toward(c, a), toward(a, c)];
+  ctx.beginPath(); ctx.moveTo(...pts[0]); for (const p of pts.slice(1)) ctx.lineTo(...p); ctx.closePath();
 }
 
 function disc(ctx, x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }

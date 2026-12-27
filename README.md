@@ -1,5 +1,7 @@
 # AvioWeave Switch Panel
 
+![AvioWeave Switch Panel: From browser to cockpit](docs/social-preview-640.jpg)
+
 AvioWeave Switch Panel. Part of the AvioWeave family of browser-based flight simulator peripherals. AvioWeave is a
 collection of open-source libraries that connects physical flight simulator hardware to web browsers, enabling
 cross-platform cockpit integration without manufacturer-specific desktop software.
@@ -38,8 +40,9 @@ START. To its right is the top row of six switches, each with ON printed above i
 side inside one frame labeled MASTER, then AVIONICS MASTER, FUEL PUMP, DE-ICE and PITOT HEAT. The bottom row starts
 with COWL on its own, just right of the knob, with CLOSE printed above it; then the word LIGHTS written top to
 bottom, and six light switches lined up under the top row: PANEL, BEACON, NAV., STROBE, TAXI, LANDING. On the right
-are the three LANDING GEAR lights in a triangle (N on top, L and R below), and at the far right the gear lever, with
-GEAR UP printed above it and GEAR DOWN below. The demo's picture follows this layout.
+are the three LANDING GEAR lights (N on top, L and R below) inside a printed triangle with cut-off tips, joined by a
+printed line to the words LANDING GEAR above; at the far right the gear lever, with GEAR UP printed above it (a
+printed line on the right joins the words to the lever) and GEAR DOWN below. BOTH/ALL is printed underlined. The demo's picture follows this layout.
 
 ## About the name
 
@@ -49,13 +52,15 @@ cockpit components into a unified experience.
 ## Tested hardware
 
 Written for the Logitech G Saitek Pro Flight Switch Panel (retail name Saitek PZ55, Logitech part number
-945-000012), USB vendor 0x06a3, product 0x0d67. The model number printed on the label (Logitech writes these like
-"J-U0008") has not been checked yet. One first test on a real panel so far; everything not listed in the table comes from
+945-000012), USB vendor 0x06a3, product 0x0d67. The panel this was tested with is labeled model **JU0023**. Logitech
+writes model numbers with a dash on its spec pages (the radio panel's spec page says J-U0010 while its label says
+JU0022); we have not found the switch panel's spec-page model number yet. If it differs, both are in use for the
+same USB id. One first test on a real panel so far; everything not listed in the table comes from
 public documentation and has only run against the pretend panels.
 
 | System | Status |
 | --- | --- |
-| macOS + Chrome | First test: connects; the switches report; the magneto knob's L and R came in swapped compared with the published sources (fixed); the gear lights did not light ("Failed to write the feature report."), cause not known yet. |
+| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the magneto knob's L and R came in swapped compared with the published sources (fixed); the gear lights did not light in this first test ("Failed to write the feature report."), cause pending. |
 | Windows + Chrome/Edge | Not yet tested on real hardware. |
 | Linux + Chrome (udev rule) | Not yet tested on real hardware. |
 
@@ -98,8 +103,19 @@ pilot: MASTER BAT on (the gear lights go green: three wheels down and locked), F
 gear lever up: the lights turn red while the wheels move, then go dark. Turn MASTER BAT off and the gear can't move
 and the lights stay dark. A table explains every system in plain words, and a picture of the airplane from above
 shows its lights (nav, beacon, strobes, taxi, landing, the glow of the panel lights), the propeller and the wheels.
+
+A **side view** of the airplane (a simple single-engine, low-wing propeller airplane, drawn for this demo) follows
+the same switches: the wheels fold up and come down over the gear's three seconds of travel; the nav lights (red
+on the left wingtip you see, white on the tail), the flashing red beacon on top, the white strobe flashes and the
+taxi and landing light beams; the cockpit glows with the panel lights; and small pictures show the battery (on/off
+with its charge), the alternator (a lightning bolt with power flowing to the battery while it charges), the cowl
+flaps (a little door under the engine cover, open or closed), the fuel pump (spinning, with fuel flowing to the
+engine), de-ice (blue wing edge and propeller) and pitot heat (the tube under the wing glows). Every item is
+labeled in plain words, and a list under the picture says the same in words (easier to read on a phone). With a
+real panel connected, it follows the real switches.
 A picture of each panel on the page mirrors its switches and its gear lights, laid out like the real panel (see
-"What it looks like" above).
+"What it looks like" above): BOTH/ALL underlined, the three gear lights inside a triangle with cut-off tips, a line
+from the words LANDING GEAR down to it, and a line on the right joining GEAR UP to the lever.
 
 Every picture can be clicked or dragged: click a switch, a word around the magneto knob or the top or bottom half of
 the gear lever; drag the knob around or the lever up and down. On a real panel's picture this works the pretend
@@ -358,7 +374,7 @@ library uses that only behind the check described in "Where the switches are whe
 - Whether the panel sends a report by itself when it is opened (the library does not rely on it).
 - The gear lever direction described above.
 - What the panel's HID report descriptor really declares.
-- The model number on the label.
+- Logitech's spec-page model number for this panel (the tested panel's label says JU0023).
 
 ### Sources
 

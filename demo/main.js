@@ -13,6 +13,7 @@ import { SwitchPanels, createMockSwitchPanels, decodeInput, routeWords } from '.
 import { createAirplane, setSwitch, setMagneto, setGearLever, step, gearLights, readout } from './airplane.js';
 import { drawPicture, hitTest, nearestMagneto, gearAt, PICTURE_W, PICTURE_H } from './picture.js';
 import { drawAirplane } from './airplane-view.js';
+import { drawSideView, sideItems } from './side-view.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -347,6 +348,8 @@ const rows = readout(plane).map(([label]) => {
   return tr;
 });
 const planeCtx = $('airplane').getContext('2d');
+const sideCtx = $('side').getContext('2d');
+const legend = [];
 function tick() {
   step(plane, 0.05);
   const lights = gearLights(plane);
@@ -370,6 +373,13 @@ function tick() {
     rows[i].children[2].textContent = why;
   });
   drawAirplane(planeCtx, plane);
+  drawSideView(sideCtx, plane);
+  sideItems(plane).forEach(([name, state, why], i) => {
+    const li = legend[i] || (legend[i] = $('sideLegend').appendChild(document.createElement('li')));
+    const text = `<b>${name}</b>: <span class="state">${state}</span> <span class="why">${why}</span>`;
+    if (li.innerHTML !== text) li.innerHTML = text;
+    li.classList.toggle('on', !/^off|^closed|^up/.test(state));
+  });
 }
 setInterval(tick, 50);
 tick();
@@ -393,4 +403,4 @@ function log(text) {
 }
 
 // for tests and the browser console
-window.demo = { plane, panels, bus, preview, previewBus, tick, viewState };
+window.demo = { plane, panels, bus, preview, previewBus, tick, viewState, sideItems };
