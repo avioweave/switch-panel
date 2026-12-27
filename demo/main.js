@@ -384,7 +384,13 @@ const rows = readout(plane).map(([label]) => {
   return tr;
 });
 const legend = [];
-// the 3D view (three.js, loaded here so a browser without WebGL still gets everything else)
+const dash = createDash($('dash'));
+$('knobhelp').querySelector('p').textContent = MAGNETO_HELP;
+// start drawing now: the panel picture, the dashboard and the lists must not wait for three.js to download
+setInterval(tick, 50);
+tick();
+// the 3D view (three.js, loaded after the rest is on screen, so a slow download or a browser without WebGL still
+// gets everything else)
 let view3d = null;
 if (!params.has('flat')) {
   try { view3d = (await import('./plane3d/scene.js')).createView3d($('view3d')); } catch (err) { console.warn('3D view not available:', err); }
@@ -398,21 +404,22 @@ if (view3d) {
   $('view3d').classList.add('flat');
   $('view3d').querySelector('.nogl').hidden = false;
 }
-const dash = createDash($('dash'));
-$('knobhelp').querySelector('p').textContent = MAGNETO_HELP;
 function tick() {
   step(plane, 0.05);
   dash(plane);
   const lights = gearLights(plane);
   const all = [...panels.panels, ...($('previewBox').hidden ? [] : [preview])];
   for (const p of all) {
-    p.setGearLights(lights);                     // unchanged lights are not sent again, so this is cheap
+    // the gear lights follow the airplane only once the panel has reported where its gear lever is: until then
+    // nothing is written and the panel's lights stay as they are (unchanged lights are not sent again, so this is cheap)
+    if (p.known) p.setGearLights(lights);
     drawPicture(p.userData.ctx, { state: viewState(p), known: p.known, sure: overOf(p).switches, shown: p.shown });
     const hint = p.userData.card?.querySelector('.hint');
     if (hint) {
       hint.textContent = p.userData.pretendClicks && p.known ? 'Pretend panel: click its switches, the magneto words or the gear lever.'
         : p.known ? 'The picture follows the panel. Clicking it works the airplane too, until the real control moves.'
-        : 'Flip any switch once so the page learns where they all are (until then the picture shows “?”).';
+        : 'Flip any switch once and the picture will match the panel. (The panel sends nothing until a switch moves, so until then its switches show “?”.)';
+      hint.classList.toggle('waiting', !p.known);
     }
     const card = p.userData.card || $('previewBox');
     const status = card.querySelector('.lightstatus');
@@ -433,13 +440,12 @@ function tick() {
     li.classList.toggle('on', !/^off|^closed|^up|^still/i.test(state));
   });
 }
-setInterval(tick, 50);
-tick();
 
 // One short line under each picture: the gear lights and what really went to the panel. [text, isProblem]
 function lightWords(p, lights) {
   if (p.stuck) return [`⚠ ${STUCK_WORDS}`, true];
   const what = p.raw ? 'Gear lights: the lab is sending its own bytes (“Back to airplane” stops it)'
+    : !p.known ? 'Gear lights left as they are until the panel reports its switches (flip any switch)'
     : !plane.switches.BAT ? 'Gear lights dark: no electricity (MASTER BAT is off)'
     : `Gear lights ${['nose', 'left', 'right'].map((w) => `${w[0].toUpperCase()} ${lights[w]}`).join(', ')} (MASTER BAT is on)`;
   const w = p.lastWrite;

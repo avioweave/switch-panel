@@ -49,6 +49,8 @@ export class SwitchPanel extends EventTarget {
     this.firstWriteDelayMs = o.firstWriteDelayMs ?? FIRST_WRITE_DELAY_MS;
     this.stuck = false;                        // a write got no answer: nothing more is sent until reconnect()
     this._ready = false;                       // false until firstWriteDelayMs after open
+    this._asked = false;                       // false until the app sets the lights (or identify / sendRaw): until
+                                               // then nothing is written, so the panel's lights stay as they are
     this.userData = {};                        // free space for your app
     this._onReport = (e) => this.handleReport(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength));
   }
@@ -81,7 +83,9 @@ export class SwitchPanel extends EventTarget {
     this.featureBytes = this.route.bytes;
     this._log(`open: ${this.hidDevice.productName || 'switch panel'}; gear lights via ${routeWords(this.route)}`);
     this.sent = null;
-    this._settle();                            // then gear lights off, so lights left on by another program go away
+    // Nothing is written at open: the panel's lights stay exactly as they are until the app sets them (a refresh used
+    // to turn them off before the page even knew where the gear lever was).
+    this._settle();
     // SwitchPanels calls readState() right after its 'connect' event (only with readOnOpen), so your listeners are
     // in place first.
     return this;
@@ -98,7 +102,8 @@ export class SwitchPanel extends EventTarget {
   }
 
   /**
-   * After the panel stopped answering: close and reopen the device, then try one light write again.
+   * After the panel stopped answering: close and reopen the device, then send the current lights again (if the app
+   * has set any).
    * Resolves with `lastWrite` ({ ok, error, ... }); `stuck` is true again if that write got no answer either.
    */
   async reconnect() {
@@ -161,6 +166,7 @@ export class SwitchPanel extends EventTarget {
     const next = { ...t, ...map };
     buildReport(next);                         // throws now (not later inside the USB queue) on a bad color
     Object.assign(t, next);
+    this._asked = true;
     this._flush();
   }
   /** One light: setGearLight('left', 'red') */
@@ -175,6 +181,7 @@ export class SwitchPanel extends EventTarget {
   /** Blink the panel's number on its lights (panel 1 = nose, 2 = nose + left, 3+ = all three), yellow, for `ms`. */
   identify(ms = 3000) {
     if (!this._identifyTimer) this._keep = this.output;
+    this._asked = true;
     if (this.raw) this.stopRaw();              // identify shows the number, not the lab's bytes
     const count = Math.max(1, Math.min(3, this.number || 1));
     let on = false;
@@ -194,7 +201,7 @@ export class SwitchPanel extends EventTarget {
   // One report on its way at a time. Anything set while it travels is sent next (newest wins); a report that
   // matches the last one sent is skipped, so apps can call setGearLights() every frame for free.
   async _flush() {
-    if (this.sending || this.stuck || !this._ready || !this.connected) return;
+    if (this.sending || this.stuck || !this._ready || !this._asked || !this.connected) return;
     const raw = this.raw;
     let data;
     if (raw) data = raw.bytes.slice();
@@ -295,6 +302,7 @@ export class SwitchPanel extends EventTarget {
     const how = (opts.how || this.route?.how) === 'output' ? 'output' : 'feature';
     this.raw = { bytes: Uint8Array.from(list), how, reportId: opts.reportId === undefined ? (this.route?.reportId || 0) : Number(opts.reportId) | 0 };
     this._sentKey = null;                      // always send, even if the same bytes went out before
+    this._asked = true;
     this._flush();
   }
   /** Go back to showing the colors set with setGearLights(). */

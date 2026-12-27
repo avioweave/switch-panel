@@ -133,7 +133,7 @@ test('setGearLights: sends one byte, merges, coalesces, skips repeats, rejects b
   const panel = await panels.connect();
   await settle(10);
   const m = bus.panels[0];
-  assert.deepEqual(m.reports.map((r) => [r.reportId, toHex(r.bytes)]), [[0, '00']]);   // lights off on open
+  assert.deepEqual(m.reports, []);                                         // nothing written at open: lights stay as they are
   panel.setGearLights('red');
   panel.setGearLight('nose', 'green');
   panel.setGearLights({ left: 'green' });
@@ -189,6 +189,7 @@ test('a light write that never finishes: reported after the timeout, then nothin
   s.panels.addEventListener('connect', (e) => { stuck = collect(e.detail.panel, 'stuck'); });
   const panel = await s.panels.connect();
   const errors = collect(panel, 'error');
+  panel.setGearLights('off');                                             // the app's first write (none at open)
   await settle(120);
   assert.match(errors.at(-1)?.message || panel.history.join(' '), /no answer within 0.05 s/);
   assert.equal(panel.sending, false);
@@ -243,7 +244,7 @@ test('a panel that wedges after get feature: the library never asks on its own, 
   assert.equal(m.getFeatureCalls, 1);
 });
 
-test('defaults for a real panel: no switch request at open, first light write waits ~300 ms, 1 byte, bits 6-7 clear', async () => {
+test('defaults for a real panel: no switch request and no light write at open, first app write waits ~300 ms, 1 byte, bits 6-7 clear', async () => {
   const bus = createMockSwitchPanels(1);
   let asked = 0;
   const orig = bus.panels[0].hidDevice.receiveFeatureReport.bind(bus.panels[0].hidDevice);
@@ -254,10 +255,15 @@ test('defaults for a real panel: no switch request at open, first light write wa
   assert.ok(Date.now() - t0 < 200, 'connect does not wait for the first write');
   assert.equal(asked, 0);
   assert.equal(panel.known, false);
+  await settle(400);
+  assert.equal(bus.panels[0].reports.length, 0, 'nothing written at open: the lights stay as they are');
+  // the first write the app asks for right after open still waits for the ~300 ms settle time
+  const bus2 = createMockSwitchPanels(1), p2 = await new SwitchPanels({ hid: bus2.hid }).connect();
+  p2.setGearLights('green');
   await settle(150);
-  assert.equal(bus.panels[0].reports.length, 0, 'no write in the first 150 ms');
+  assert.equal(bus2.panels[0].reports.length, 0, 'no write in the first 150 ms');
   await settle(250);
-  assert.equal(bus.panels[0].reports.length, 1);
+  assert.equal(bus2.panels[0].reports.length, 1);
   // the real panel's descriptor: 6 light bits + 2 padding bits = exactly 1 byte
   assert.deepEqual([panel.route.how, panel.route.reportId, panel.route.bytes], ['feature', 0, 1]);
   panel.setGearLights('yellow'); await settle(10);
@@ -333,7 +339,7 @@ test('identify blinks the panel number in yellow, then restores app lights set m
   assert.deepEqual(bus.panels[1].shown, { nose: 'off', left: 'off', right: 'off' });   // blink off phase
   await settle(200);
   assert.deepEqual(bus.panels[1].shown, { nose: 'green', left: 'green', right: 'red' });
-  assert.equal(bus.panels[0].reports.length, 1);                           // panel 1 untouched
+  assert.equal(bus.panels[0].reports.length, 0);                           // panel 1 untouched (nothing written at open)
 });
 
 test('several panels: numbering, already-connected error, unplug, replug, forget', async () => {

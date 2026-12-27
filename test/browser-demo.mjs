@@ -82,6 +82,17 @@ const settle = async (n = 8) => { for (let i = 0; i < n; i++) await view(0.1); }
 
 // ---- 1. no panel: the pretend preview panel works by itself and drives the pretend airplane
 await page.goto(base);
+let s0, s;
+// cold load, no input at all: the panel picture, the 3D view and the dashboard are drawn on their own
+await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
+await wait(800);
+s0 = await page.evaluate(() => {
+  const spread = (c) => { const t = document.createElement('canvas'); t.width = 48; t.height = 30; const g = t.getContext('2d'); g.drawImage(c, 0, 0, 48, 30);
+    const d = g.getImageData(0, 0, 48, 30).data; let lo = 255, hi = 0; for (let i = 0; i < d.length; i += 4) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; lo = Math.min(lo, v); hi = Math.max(hi, v); } return Math.round(hi - lo); };
+  return { preview: spread(document.getElementById('preview')), view: spread(document.getElementById('plane3d')), frames: demo.view3d.state.frames, dash: document.querySelectorAll('#dash .gauge').length };
+});
+check('cold load with no input: panel picture, 3D view and dashboard all drawn', s0.preview > 100 && s0.view > 60 && s0.frames > 2 && s0.dash === 3, JSON.stringify(s0));
+await page.screenshot({ path: `${out}/cold-load.png` });
 await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
 await page.evaluate(() => demo.view3d?.stop());   // SwiftShader: draw only when a check asks (view())
 const ui = await page.evaluate(() => ({ connect: !document.getElementById('connectBox').hidden, preview: !document.getElementById('previewBox').hidden, known: demo.preview.known, rows: document.querySelectorAll('#systems tr').length }));
@@ -97,7 +108,7 @@ await click('#preview', 'switch', 'BAT');
 await wait(300);
 dsh = await dashNow();
 check('MASTER BAT on: dashboard lights up, about 24 volts, BAT ON lamp, ammeter shows the battery giving current', !dsh.dark && dsh.volts > 22 && dsh.volts < 25.5 && dsh.amps < 0 && dsh.lamps[0] && !dsh.lamps[1] && !dsh.lamps[2] && dsh.alt === 'off', JSON.stringify(dsh));
-let s = await page.evaluate(() => ({ lights: demo.preview.shown, mock: demo.previewBus.panels[0].shown, bat: demo.plane.switches.BAT }));
+s = await page.evaluate(() => ({ lights: demo.preview.shown, mock: demo.previewBus.panels[0].shown, bat: demo.plane.switches.BAT }));
 check('MASTER BAT click: battery on, three green gear lights', s.bat && Object.values(s.lights).every((c) => c === 'green'), JSON.stringify(s));
 check('page mirror = byte the pretend panel received', JSON.stringify(s.lights) === JSON.stringify(s.mock));
 check('nose light drawn green', isGreen(await lightPixel('#preview', 'nose')));
@@ -507,21 +518,27 @@ await page.waitForFunction(() => /^(OK|FAILED|NO ANSWER)/.test(document.querySel
 s = await page.evaluate(() => document.querySelector('#panelList .card .lab .onceresult').textContent);
 check('lab: Send once now makes one write and shows its answer', /^OK: sendFeatureReport\(0, \[00\]\) 1 byte\(s\) accepted in \d+ ms/.test(s), s);
 
-// ---- 3. ?mock=1&read=0: the panel does not answer, so the page waits for the first flip
+// ---- 3. ?mock=1&read=0: like the real panel, it sends nothing until a switch moves. The page neither asks nor
+// writes the gear lights at connect (they stay as they are); one flip reports every switch, the knob and the lever
 await page.goto(base + '?mock=1&panels=1&read=0');
 await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
 await page.evaluate(() => demo.view3d?.stop());   // SwiftShader: draw only when a check asks (view())
+// set the pretend panel's controls before it is opened: nothing is sent, like a real panel left like this
+await page.evaluate(() => { const m = demo.bus.panels[0]; m.flip('BAT', true); m.flip('FUEL', true); m.setMagneto('BOTH'); m.setGear('down'); });
 await page.click('#connect');
 await page.waitForFunction(() => document.querySelectorAll('#panelList .card').length === 1, null, { timeout: 10000 });
-await wait(200);
-s = await page.evaluate(() => ({ known: demo.panels.panels[0].known, hint: document.querySelector('#panelList .hint').textContent }));
-check('unanswered panel: positions unknown, hint says flip any switch', !s.known && /Flip any switch/.test(s.hint), JSON.stringify(s));
+await wait(900);                                  // well past the 300 ms settle time
+s = await page.evaluate(() => ({ known: demo.panels.panels[0].known, hint: document.querySelector('#panelList .hint').textContent, waiting: document.querySelector('#panelList .hint').classList.contains('waiting'), status: document.querySelector('#panelList .lightstatus').textContent, writes: demo.bus.panels[0].reports.length, asked: demo.bus.panels[0].getFeatureCalls, bat: demo.plane.switches.BAT }));
+check('silent panel: positions unknown (“?”), hint says flip any switch and the picture will match', !s.known && /Flip any switch once and the picture will match the panel/.test(s.hint) && s.waiting, JSON.stringify(s));
+check('silent panel: no read and no gear light write at connect (its lights stay as they are)', s.writes === 0 && s.asked === 0 && /left as they are/.test(s.status) && !s.bat, JSON.stringify(s));
 await page.screenshot({ path: `${out}/demo-unknown.png`, fullPage: false });
 await page.locator('#panelList .card canvas').screenshot({ path: `${out}/picture-unknown.png` });
-await click('#panelList .card canvas', 'switch', 'TAXI');
-await wait(200);
-s = await page.evaluate(() => ({ known: demo.panels.panels[0].known, taxi: demo.plane.switches.TAXI, mag: demo.plane.magneto, lever: demo.plane.lever }));
-check('first flip: every position known (TAXI on, magneto OFF, lever down)', s.known && s.taxi && s.mag === 'OFF' && s.lever === 'down', JSON.stringify(s));
+await page.evaluate(() => demo.bus.panels[0].flip('TAXI', true));          // one real flip on the panel
+await wait(600);
+s = await page.evaluate(() => ({ known: demo.panels.panels[0].known, sw: { BAT: demo.plane.switches.BAT, FUEL: demo.plane.switches.FUEL, TAXI: demo.plane.switches.TAXI }, mag: demo.plane.magneto, lever: demo.plane.lever, hint: document.querySelector('#panelList .hint').textContent, waiting: document.querySelector('#panelList .hint').classList.contains('waiting'), shown: demo.bus.panels[0].shown }));
+check('first flip: every position known at once (BAT, FUEL PUMP, TAXI on, magneto BOTH, lever down)', s.known && s.sw.BAT && s.sw.FUEL && s.sw.TAXI && s.mag === 'BOTH' && s.lever === 'down', JSON.stringify(s));
+check('first flip: hint gone, gear lights now follow the airplane (three green)', !/Flip any switch/.test(s.hint) && !s.waiting && s.shown && Object.values(s.shown).every((c) => c === 'green'), JSON.stringify({ hint: s.hint, shown: s.shown }));
+await page.screenshot({ path: `${out}/demo-after-first-flip.png`, fullPage: false });
 
 // ---- 4. layout: the panel picture and the 3D view on screen together, no scrolling (1440x760 and 1280x700),
 // with the pretend panel and with a connected (pretend) panel's card; phones get the word list

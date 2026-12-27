@@ -19,7 +19,9 @@ to.
 
 > Status: 0.2.0. Built from published protocol notes and tested against pretend (mock) panels. Tested on one real
 > panel so far, on macOS + Chrome through a USB-C hub (see Tested hardware): the switches and the gear lever report
-> (the lever's direction is correct), and the gear lights and Identify work. Windows and Linux are not tested yet; see "Not confirmed yet" for what is still open.
+> (the lever's direction is correct), and the gear lights and Identify work. The picture shows “?” until you flip
+> a switch ([why](#why-the-picture-shows--until-you-flip-a-switch)). Windows and Linux are not tested yet; see
+> "Not confirmed yet" for what is still open.
 
 ## What the panel is
 
@@ -61,7 +63,8 @@ has only run against the pretend panels.
 
 | System | Status |
 | --- | --- |
-| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); **Gear lights confirmed** (December 2026, through a USB-C hub, version 0.2.0): green at connect with the gear down, red while the gear travels up then off, red while it travels down then green; N green + N red together = yellow. **Identify confirmed**: the nose light blinks yellow for about 3 seconds. **Gear lever direction confirmed**: lowering the lever reads as gear down (lights red, then green) and raising it reads as gear up (red, then off), so `reverseGear` is not needed. Asking the panel for its feature report (Read back) made every later light write stop answering until a replug, so the library never asks by itself. See "Seen on a real panel" below. |
+| macOS + Chrome | First test, December 2026, one panel (model JU0023): connects; the switches report; the picture first showed the magneto knob's L and R in the wrong places (the real panel prints OFF, R, L; fixed); **Gear lights confirmed** (December 2026, through a USB-C hub, version 0.2.0): green at connect with the gear down, red while the gear travels up then off, red while it travels down then green; N green + N red together = yellow. **Identify confirmed**: the nose light blinks yellow for about 3 seconds. **Sends nothing until a switch moves**
+(confirmed): after open or a refresh every switch is unknown, and one flip of any switch syncs them all. **Gear lever direction confirmed**: lowering the lever reads as gear down (lights red, then green) and raising it reads as gear up (red, then off), so `reverseGear` is not needed. Asking the panel for its feature report (Read back) made every later light write stop answering until a replug, so the library never asks by itself. See "Seen on a real panel" below. |
 | Windows + Chrome/Edge | Not yet tested on real hardware. |
 | Linux + Chrome (udev rule) | Not yet tested on real hardware. |
 
@@ -173,7 +176,10 @@ you move that control on the real panel, the panel wins again.
 
 Under each panel's picture a line says what the gear lights show and why (the pretend airplane lights them only
 with **MASTER BAT on**: green = wheel down and locked, red = moving, dark = wheel up or no electricity) and what was
-last sent to the panel, accepted or with the browser's error text.
+last sent to the panel, accepted or with the browser's error text. Until a real panel has reported its switches the
+picture shows “?”, a yellow line above it says "Flip any switch once and the picture will match the panel", and the
+page leaves the panel's gear lights exactly as they are (it writes nothing to them); after the first flip the line
+goes away and the lights follow the airplane.
 
 **Gear light lab** (fold-out under each panel): for finding out what a real panel accepts.
 - *Send these bytes*: choose feature report or output report, the report id and the number of bytes (the library's
@@ -229,7 +235,8 @@ panels.reconnect();                                // next visit: reopens allowe
 ## API in short
 
 - `new SwitchPanels(options)`: finds panels. Options: `reverseGear` (swap the lever's up/down), `readOnOpen` (default
-  `false`, see below), `firstWriteDelayMs` (default 300: wait this long after opening before the first light write),
+  `false`, see below), `firstWriteDelayMs` (default 300: the first light write you ask for waits until this long after opening; the
+  library itself writes nothing at open, so the panel's lights stay as they are until you set them),
   `writeTimeoutMs` (default 2000), `hid` (tests).
   - `connect()` → a `SwitchPanel` (shows the chooser; call it from a click)
   - `reconnect()` reopens every panel the site is already allowed to use (also happens by itself when an allowed
@@ -296,20 +303,36 @@ Reconnect." and shows a **Reconnect** button (`panel.reconnect()`: close, open, 
 What the library does about it (with these, the gear lights work on the real panel, see "Seen on a real panel"):
 - It never asks the panel for its feature report by itself (`readOnOpen` is `false`): on the real panel that request
   failed and every light write after it hung until a replug.
-- It waits 300 ms after opening before the first light write (an early version's write sent right at open never
-  finished).
+- It writes nothing to the gear lights at open; the first write happens when your app calls `setGearLights()` (or
+  `identify()`), and not before 300 ms after opening (an early version's write sent right at open never finished).
+  The demo calls it only after the panel's first report, so a refresh leaves the lights as they were.
 - One write at a time, exactly the descriptor's size: 1 byte, bits 6-7 always 0.
 - `createMockSwitchPanels(n, opts)`: pretend panels for tests (`flip`, `setMagneto`, `setGear`, `raw`, `isOn`,
   `shown`, `reports`, `unplug`, `plugIn`, and `pickNext` on the bus).
 - Pure helpers from `protocol.js`: `decodeInput`, `looksLikeInput`, `buildReport`, `decodeReport`.
+
+### Why the picture shows ? until you flip a switch
+
+- The panel sends its switch report only when something changes. Each report carries all 13 switches, the magneto
+  knob and the gear lever, so one flip of any switch fills in everything.
+- A web page cannot ask the panel for its current positions:
+  - The only report the page may read (the feature report) is the 1-byte gear-light setting, not the switches.
+    Trying to read it at connect got no answer and jammed later gear-light writes, so the library never does it.
+  - USB has a "send your current input report" request (HID GET_REPORT for an input report), but WebHID does not
+    expose it to web pages.
+  - WebUSB can't be used for this either, because Chrome blocks HID-class devices.
+  - A native program might be able to send that request, but nobody has checked whether this panel answers it.
+- Because of this, the demo shows “?” and the hint "Flip any switch once and the picture will match the panel" until
+  the first report arrives, and it leaves the gear lights untouched at connect.
 
 ### Where the switches are when you connect
 
 Toggle switches stay where they were left, so the page needs to know their positions before anyone touches them.
 The panel sends a report only when something moves, but every report carries every switch. Two things happen:
 
-1. `panel.known` stays `false` until the first touch: flip any switch once and everything is known. The demo says so
-   on the panel's card.
+1. `panel.known` stays `false` until the first touch: flip any switch once and everything is known (seen on the real
+   panel: it sends nothing at open or on a page refresh, and one flip syncs everything). The demo says so on the
+   panel's card, shows “?” until then, and doesn't touch the gear lights until it knows where the lever is.
 2. Only with `readOnOpen: true` (off by default, see "When the panel stops answering"): right after the `connect`
    event the library asks the panel for its feature report (`readState()`). saitek-plugin-xplane documents that this
    returns the same three switch bytes. The answer is used only if it looks exactly like a switch report (one magneto
@@ -436,8 +459,13 @@ library sends exactly that, and the pretend panels answer with the same descript
 
 Model JU0023, macOS + Chrome, plugged in through a USB-C hub, library version 0.2.0:
 
-- The gear lights work with `sendFeatureReport(0, [lights])`, one byte, the descriptor's own form: green at connect
-  with the gear down; gear up: red while it travels, then off; gear down: red, then green when done. N green and N red
+- The panel sends nothing when it opens or when the page is refreshed: every switch stays “?” until a switch moves.
+  One flip of any switch reports everything at once (all 13 switches, the magneto knob and the gear lever), because
+  every report carries all 20 bits. So the page asks for nothing and writes nothing at connect: an earlier version
+  wrote "all gear lights off" about 0.4 s after open, which turned the lights off on every refresh before the page
+  knew where the gear lever was. Now the lights stay as they were until the first report.
+- The gear lights work with `sendFeatureReport(0, [lights])`, one byte, the descriptor's own form: green once the
+  page knows the gear is down; gear up: red while it travels, then off; gear down: red, then green when done. N green and N red
   together show yellow.
 - The gear lever direction is right: lowering the lever reads as gear down (the lights go red, then green) and
   raising it reads as gear up (red, then off). Bit `0x04` = UP and `0x08` = DOWN, as fpanels says; no `reverseGear`.
