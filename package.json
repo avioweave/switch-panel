@@ -1,0 +1,36 @@
+{
+  "name": "@lewismoten/avioweave-switch-panel",
+  "version": "0.1.0",
+  "description": "AvioWeave Switch Panel. Part of the AvioWeave family of browser-based flight simulator peripherals.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "keywords": [
+    "avioweave",
+    "webhid",
+    "flight-simulator",
+    "cockpit",
+    "landing-gear",
+    "switch-panel"
+  ],
+  "author": "Lewis Moten",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lewismoten/avioweave-switch-panel.git"
+  },
+  "homepage": "https://lewismoten.github.io/avioweave-switch-panel/",
+  "bugs": {
+    "url": "https://github.com/lewismoten/avioweave-switch-panel/issues"
+  }
+}

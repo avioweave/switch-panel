@@ -13,6 +13,8 @@ Works with the **Logitech G Flight Switch Panel** (formerly Saitek Pro Flight Sw
 `06A3:0D67`. Not made, endorsed or supported by Logitech; the names are used only to say which hardware this talks
 to.
 
+**Live demo:** https://lewismoten.github.io/avioweave-switch-panel/ (Chrome or Edge; works without a panel too)
+
 > Status: 0.1.0. Built from published protocol notes and tested against pretend (mock) panels only. **Not yet
 > tested on real hardware** (see Tested hardware).
 
@@ -30,6 +32,15 @@ holds the airplane (or anything else) and decides what the switches mean and wha
 This is what the publicly available documentation and open-source projects show (see Sources). We did not and will
 not reverse engineer the manufacturer's driver or software.
 
+**What it looks like** (from the diagram in the panel's printed user manual): a wide, flat box. At the upper left
+sits the round magneto knob, with its five positions printed in an arc above it, left to right: OFF, L, R, BOTH/ALL,
+START. To its right is the top row of six switches, each with ON printed above it: MASTER BAT. and ALT. side by
+side inside one frame labeled MASTER, then AVIONICS MASTER, FUEL PUMP, DE-ICE and PITOT HEAT. The bottom row starts
+with COWL on its own, just right of the knob, with CLOSE printed above it; then the word LIGHTS written top to
+bottom, and six light switches lined up under the top row: PANEL, BEACON, NAV., STROBE, TAXI, LANDING. On the right
+are the three LANDING GEAR lights in a triangle (N on top, L and R below), and at the far right the gear lever, with
+GEAR UP printed above it and GEAR DOWN below. The demo's picture follows this layout.
+
 ## About the name
 
 Avio represents aviation, while Weave represents both the World Wide Web and the interconnection of individual
@@ -39,7 +50,8 @@ cockpit components into a unified experience.
 
 Written for the Logitech G Saitek Pro Flight Switch Panel (retail name Saitek PZ55, Logitech part number
 945-000012), USB vendor 0x06a3, product 0x0d67. The model number printed on the label (Logitech writes these like
-"J-U0008") has not been checked yet.
+"J-U0008") has not been checked yet. **Not yet tested on real hardware:** everything below comes from public
+documentation and has only run against the pretend panels.
 
 | System | Status |
 | --- | --- |
@@ -61,14 +73,14 @@ pretend airplane imitates.
 | FUEL PUMP | `FUEL` | An electric pump that pushes fuel to the engine. It gives fuel pressure for starting; once the engine runs, an engine-driven pump takes over. |
 | DE-ICE | `DE_ICE` | Removes or prevents ice on the wings and propeller when flying through freezing clouds. Ice makes wings work badly. |
 | PITOT HEAT | `PITOT` | Heats the pitot tube, a small forward-facing tube under the wing that measures airspeed. If ice blocks it, the airspeed indicator lies. |
-| COWL | `COWL` | Cowl flaps: little doors at the back of the engine cover (the cowling). Open lets more air through to cool the engine (on the ground and while climbing); closed keeps the engine warm and the airplane faster. One source calls the switch-up position "COWL CLOSE" (see the protocol notes). |
+| COWL | `COWL` | Cowl flaps: little doors at the back of the engine cover (the cowling). Open lets more air through to cool the engine (on the ground and while climbing); closed keeps the engine warm and the airplane faster. The panel prints CLOSE above this switch, so up = cowl flaps closed, down = open. |
 | PANEL | `PANEL` | Lights that make the instrument panel readable at night. |
 | BEACON | `BEACON` | A flashing red light on the top or tail. Pilots switch it on just before starting the engine to warn people nearby: "this propeller is about to spin". |
 | NAV | `NAV` | Navigation (position) lights: red on the left wingtip, green on the right wingtip, white on the tail. Other pilots can tell which way you are flying from the colors they see. |
 | STROBE | `STROBE` | Very bright white flashes on the wingtips, so other airplanes see you. Usually on while on the runway and in the air. |
 | TAXI | `TAXI` | A light pointed down and ahead, for driving around on the ground at night (moving on the ground is called taxiing). |
 | LANDING | `LANDING` | A bright light pointed forward for takeoff and landing; also makes the airplane easier to spot. |
-| Magneto knob OFF / R / L / BOTH / START | `magneto`: `'OFF'`, `'R'`, `'L'`, `'BOTH'`, `'START'` | The ignition. A magneto is a small generator, turned by the engine itself, that makes the sparks for the spark plugs. Airplane engines have two (left and right) so one can fail safely. R or L runs on one magneto (pilots check each before flight; the engine slows down a little), BOTH is normal, START also turns the electric starter motor. Because magnetos need no battery, turning MASTER BAT off does **not** stop the engine: only OFF does. In most real airplanes the key springs back from START to BOTH; on this panel one reviewer reports the knob does **not** spring back, so your page should treat "still on START" as "starter still running". |
+| Magneto knob OFF / L / R / BOTH/ALL / START (printed left to right) | `magneto`: `'OFF'`, `'R'`, `'L'`, `'BOTH'`, `'START'` | The ignition. A magneto is a small generator, turned by the engine itself, that makes the sparks for the spark plugs. Airplane engines have two (left and right) so one can fail safely. R or L runs on one magneto (pilots check each before flight; the engine slows down a little), BOTH is normal, START also turns the electric starter motor. Because magnetos need no battery, turning MASTER BAT off does **not** stop the engine: only OFF does. In most real airplanes the key springs back from START to BOTH; on this panel one reviewer reports the knob does **not** spring back, so your page should treat "still on START" as "starter still running". |
 | Landing gear lever UP / DOWN | `gear`: `'up'`, `'down'` | Raises or lowers the wheels. Airplanes with retractable gear fold the wheels away in flight to fly faster. The handle is usually shaped like a little wheel so pilots can find it by touch. |
 | Three gear lights (N, L, R) | `nose`, `left`, `right` | One light per wheel: nose wheel, left main wheel, right main wheel. The usual meaning: **green** = that wheel is down and locked (safe to land), **red** = it is moving or not where the lever says (in transit or unsafe), **dark** = it is up and stowed. "Three green" is the phrase pilots say before landing. With no electricity the lights are dark too. |
 
@@ -86,12 +98,30 @@ pilot: MASTER BAT on (the gear lights go green: three wheels down and locked), F
 gear lever up: the lights turn red while the wheels move, then go dark. Turn MASTER BAT off and the gear can't move
 and the lights stay dark. A table explains every system in plain words, and a picture of the airplane from above
 shows its lights (nav, beacon, strobes, taxi, landing, the glow of the panel lights), the propeller and the wheels.
-A picture of each panel on the page mirrors its switches and its gear lights.
+A picture of each panel on the page mirrors its switches and its gear lights, laid out like the real panel (see
+"What it looks like" above).
 
-Without a panel the page shows a **pretend panel** you can click (the switches, the words around the magneto knob,
-the top or bottom half of the gear lever). Add `?mock=1` to the address for two pretend panels behind the Connect
-button (`&panels=3` for three; `&read=0` makes them not answer the start-up question, see below): the same code path
-as real panels, with clickable pictures.
+Every picture can be clicked or dragged: click a switch, a word around the magneto knob or the top or bottom half of
+the gear lever; drag the knob around or the lever up and down. On a real panel's picture this works the pretend
+airplane directly (a web page can't move the real switches) and the picture shows the on-screen setting; as soon as
+you move that control on the real panel, the panel wins again.
+
+Without a panel the page shows a **pretend panel** you can click. Add `?mock=1` to the address for two pretend panels
+behind the Connect button (`&panels=3` for three; `&read=0` makes them not answer the start-up question, see below;
+`&asreal=1` makes their pictures behave like a real panel's): the same code path as real panels.
+
+## Install
+
+The package name is **`@lewismoten/avioweave-switch-panel`**. It is plain ES modules with no build step, so you can
+also copy the `src/` folder into your project, or install straight from GitHub (it is not on the npm registry yet):
+
+```sh
+npm install github:lewismoten/avioweave-switch-panel
+```
+
+```js
+import { SwitchPanels } from '@lewismoten/avioweave-switch-panel';
+```
 
 ## Connect, read the switches, light the gear
 
@@ -206,8 +236,8 @@ then `sudo udevadm control --reload` and replug the panel.
 - Gear lever reads backwards: `new SwitchPanels({ reverseGear: true })`.
 - The picture shows "?" until you flip a switch: the panel did not answer the start-up question (see above). Flip any
   switch once. If it never answers, that is useful to report.
-- The COWL switch means the opposite of what you expect: the sources don't say which way is open; flip the meaning in
-  your app (the library reports only up = `true`).
+- The COWL switch: the panel prints CLOSE above it, so `COWL: true` (up) means cowl flaps closed. If your app wants
+  "open", use `!state.switches.COWL`.
 - Listen to the `input` event to see every raw report while testing.
 
 ## How it works (protocol)
@@ -260,7 +290,8 @@ every report carries every control.
 
 Green and red together (for example `0x09` for the nose) look yellow (fpanels) or orange (xplane). In WebHID the
 write is `device.sendFeatureReport(0, oneByte)`; the library sends as many bytes as the panel's HID descriptor
-declares (1 per the sources).
+declares (1 per the sources). No public source shows the panel's HID report descriptor, so the pretend panels assume
+a plain 3-byte input report and a 1-byte feature report, both with report id 0.
 
 **Get feature** (panel → computer, on request): xplane's table says it returns the three input bytes above. The
 library uses that only behind the check described in "Where the switches are when you connect", and drops a leading
@@ -273,9 +304,10 @@ library uses that only behind the check described in "Where the switches are whe
 - **Gear lever bits:** fpanels and the main "Read" table of saitek-plugin-xplane say `0x04` = UP, `0x08` = DOWN. A
   second ("Get Feature") table in the same xplane file lists them the other way round. We follow the two that agree;
   `reverseGear` swaps it.
-- **COWL meaning:** xplane names the bit "COWL CLOSE" (switch up = cowl flaps closed); fpanels only says "COWL". The
-  library reports the bit as it is (`COWL: true` = switch up); the demo follows xplane. Check the words printed on the
-  panel.
+- **COWL meaning:** xplane names the bit "COWL CLOSE" and the user manual's diagram prints CLOSE above the switch, so
+  up = cowl flaps closed; fpanels only says "COWL". The library reports the bit as it is (`COWL: true` = switch up).
+- **Magneto order:** the panel prints OFF, L, R, BOTH/ALL, START from left to right, while the bits go OFF, R, L,
+  BOTH, START. The bits are named after the position, so the order doesn't matter to the library.
 - **Yellow or orange:** just a name for green + red together.
 - **START springs back?** Not in any protocol source. One Amazon reviewer of the PZ55 says the knob does not spring
   back from START; the library simply reports START for as long as the knob is there.
@@ -288,15 +320,15 @@ library uses that only behind the check described in "Where the switches are whe
   `sendFeatureReport(0, …)` with 1 byte.
 - Whether `receiveFeatureReport(0)` returns the switch positions (and with or without a leading report id).
 - Whether the panel sends a report by itself when it is opened (the library does not rely on it).
-- The gear lever direction and the COWL meaning described above.
+- The gear lever direction described above.
+- What the panel's HID report descriptor really declares.
 - The model number on the label.
 
 ### Sources
 
 Reimplemented from the documented behavior below; no code was copied from any of them. Read on 2026-12-27. White
-room: we read only public documentation (README files, protocol notes, product pages). We did not read any GPL code
-(for example DCSFlightpanels or projects derived from it), and we did not decompile, sniff or otherwise reverse
-engineer Logitech's software or drivers.
+room: we read only public documentation (README files, protocol notes, product pages, the user manual). We did not
+read any GPL code, and we did not decompile, sniff or otherwise reverse engineer Logitech's software or drivers.
 
 - Björn Andersson (bjanders), **fpanels** ([GitHub](https://github.com/bjanders/fpanels), MIT): `README.adoc`, "Flight
   switch panel" section (the USB id, the switch bits, the one-byte gear light message, yellow when both are on).
@@ -309,6 +341,9 @@ engineer Logitech's software or drivers.
   `06a3:0d67 Pro Flight Switch Panel`.
 - Logitech G's [Flight Switch Panel product page](https://logitechg.com/en-us/product/flight-sim-switch-panel) (what
   the magneto positions do) and retailer listings for the part number 945-000012.
+- Saitek, **Pro Flight Switch Panel user manual** (PDF, [retailer copy](https://doi-product-assets.s3.amazonaws.com/pub/User-Manual/1036281226.pdf)),
+  page 4 diagram: the layout described in "What it looks like", the printed words (CLOSE over COWL, BOTH/ALL, GEAR
+  UP / GEAR DOWN) and the N / L / R light triangle. Described in our own words; no image was copied.
 - An Amazon customer review of the Saitek PZ55 (the START position does not spring back). One person's report.
 - Chrome for Developers, [Connecting to uncommon HID devices](https://developer.chrome.com/docs/capabilities/hid)
   (WebHID, feature reports, protected collections).
@@ -328,8 +363,7 @@ and what you saw.
 4. Flip MASTER BAT up. The picture's MASTER BAT goes to ON and every other switch, the knob and the lever match the
    real panel. The three real gear lights turn green if the lever is down.
 5. Flip each of the other 12 switches up and down once. Each one moves in the picture and appears in the Switch log.
-   Write down any switch that moves the wrong picture switch, and whether COWL's printed label says CLOSE or OPEN for
-   the up position.
+   Write down any switch that moves the wrong picture switch.
 6. Turn the magneto knob through OFF, R, L, BOTH, START and back. The picture's pointer follows. Note whether the
    real knob springs back from START by itself.
 7. Move the gear lever up. In the picture the lever goes up; the real lights turn red for about 3 seconds, then go
@@ -343,12 +377,15 @@ and what you saw.
 11. Click **Disconnect & forget**. The card disappears; clicking Connect panel shows the chooser again.
 12. Optional: open the browser console and run `demo.panels.panels[0]` after connecting; `known` and `featureBytes`
     are interesting to report.
+13. Click NAV. on the card's picture. The picture's NAV switch goes up and the pretend airplane's nav lights come on,
+    but the real switch stays where it is. Now flip the real NAV switch up and down: the picture follows the real
+    switch again.
 
 ## Tests
 
 ```sh
-node --test test/                 # library against the mock panels (no hardware, no browser)
-node test/browser-demo.mjs URL    # demo page smoke test with Playwright (clicks the pictures)
+npm test                                  # = node --test test/: library against the mock panels, no browser
+node test/browser-demo.mjs URL [shotsdir]  # demo page with Playwright: clicks and drags the pictures
 ```
 
 ## License
