@@ -152,7 +152,8 @@ contract as a sister project's sport plane, so the two airplanes can share skins
   gold, teal and ochre, brown and harvest gold, green and copper, charcoal and orange (`LIVERY_PALETTES` in
   `demo/plane3d/livery.js`).
 - `pattern` = `'stripes'` (default), `'swoosh'`, `'two-tone'`, `'ribbon'` or `'chevron'`.
-- `registration`: a made-up 5-character mark like N0WRN (real US marks never start with 0).
+- `registration`: a made-up 5-character mark, default NAVIO, a nod to the AvioWeave family. It can't be a real US
+  registration: a US mark needs a digit 1-9 right after the N.
 - The fuselage paint is one side-view texture, a 1024x256 canvas: u = 0 just behind the spinner to 1 at the tail
   end, v = 0 at the keel to 1 at the top of the body's cross-section at that point. Every fuselage vertex gets its uv
   from its rest position this way, so any texture drawn in that convention fits; both sides use it (the right side

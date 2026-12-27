@@ -3,16 +3,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LIVERY_PATTERNS, LIVERY_PALETTES, DEFAULT_LIVERY, normLivery, marksColor, luminance, partColors, patternBands, paintAt, drawPaint, PAINT_W, PAINT_H } from '../demo/plane3d/livery.js';
 
-test('livery contract: five pattern names, six palettes, default stripes + red and navy, N0WRN', () => {
+test('livery contract: five pattern names, six palettes, default stripes + red and navy, NAVIO', () => {
   assert.deepEqual(LIVERY_PATTERNS, ['stripes', 'swoosh', 'two-tone', 'ribbon', 'chevron']);
   assert.deepEqual(LIVERY_PALETTES.map((p) => [p.name, p.base, p.primary, p.accent]), [
     ['red and navy', 0xf2f2ee, 0x9c0d12, 0x1d2a58], ['blue and gold', 0xf4f4ef, 0x1d3c78, 0xc9a227],
     ['teal and ochre', 0xf5f7f4, 0x176b72, 0xd0a446], ['brown and harvest gold', 0xf3ead2, 0x6e3a1c, 0xd9a22b],
     ['green and copper', 0xeeeae0, 0x2f5c3c, 0xb06a30], ['charcoal and orange', 0xf0f0ee, 0x363b42, 0xe0702a],
   ]);
-  assert.deepEqual(normLivery({}), { registration: 'N0WRN', pattern: 'stripes', colors: { base: 0xf2f2ee, primary: 0x9c0d12, accent: 0x1d2a58 } });
+  assert.deepEqual(normLivery({}), { registration: 'NAVIO', pattern: 'stripes', colors: { base: 0xf2f2ee, primary: 0x9c0d12, accent: 0x1d2a58 } });
   assert.equal(normLivery({ pattern: 'toString' }).pattern, 'stripes');      // unknown names fall back
-  assert.equal(DEFAULT_LIVERY.registration[1], '0');                       // US marks never start with 0: made up
+  // made up on purpose: a real US mark has a digit 1-9 right after the N, so the default can never be a real airplane
+  assert.match(DEFAULT_LIVERY.registration, /^N/);
+  assert.doesNotMatch(DEFAULT_LIVERY.registration, /^N[1-9]/);
   assert.equal(PAINT_W, 1024); assert.equal(PAINT_H, 256);
 });
 
