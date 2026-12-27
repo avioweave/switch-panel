@@ -35,7 +35,7 @@ export const setMagneto = (a, position) => { a.magneto = position; };
 export const setGearLever = (a, position) => { a.lever = position; };
 
 export const hasPower = (a) => a.switches.BAT && a.battery > 0;
-const fuelPressure = (a) => (a.switches.FUEL && hasPower(a)) || a.running;
+export const fuelPressure = (a) => (a.switches.FUEL && hasPower(a)) || a.running;
 const gearMoving = (a) => hasPower(a) && GEAR_LIGHTS.some((w) => a.gear[w] !== (a.lever === 'down' ? 1 : 0));
 
 /** Advance the pretend airplane by dt seconds. */

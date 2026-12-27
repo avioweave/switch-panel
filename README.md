@@ -109,7 +109,8 @@ from code for this demo (an original design, no copied model). It follows the sa
 connected it follows the real switches:
 
 - **Gear lever:** over the gear's three seconds of travel the gear doors open, the main wheels fold inward into the
-  wings and the nose wheel folds back into the nose; the main doors close again behind them.
+  wings (they lie flat inside the wing, below its top skin) and the nose wheel folds back into the nose; the main
+  doors close again behind them.
 - **Magneto knob:** START cranks the propeller slowly; once the engine runs, the propeller turns into a blurred disc
   with yellow tips. OFF stops it.
 - **Lights:** NAV lights the red left wingtip, green right wingtip and white tail light; BEACON flashes red on top of
@@ -121,14 +122,16 @@ connected it follows the real switches:
 - **PITOT HEAT:** the pitot tube under the left wing glows orange with heat shimmer.
 - **DE-ICE:** the wing and tail leading edges and the propeller roots glow blue, and the windshield turns blue-ish.
 - **COWL:** two cowl flaps on the lower back edge of the engine cover swing out about 34 degrees (open) or close flush.
-- **MASTER BAT, MASTER ALT, FUEL PUMP:** small boxes in the view's corner say battery on/off and its charge,
-  alternator charging or not, fuel pump running or off.
+- **MASTER BAT, MASTER ALT, FUEL PUMP:** a small dashboard in the bottom-right corner of the view: BAT (a volts
+  gauge and a BAT ON lamp), ALT (an ammeter, plus a CHARGING lamp, or NO CHARGE in amber when the alternator is on
+  but the engine is stopped) and FUEL PUMP (a fuel pressure gauge and a PUMP ON lamp). It is electric, so it goes
+  dark without MASTER BAT.
 
-A few plain-words labels sit over the 3D view where the picture alone isn't obvious (cowl flaps, nose and main
-wheels), and the list under it names every part and what it is doing (on a phone the labels step aside and the list
-carries them). Lights need MASTER BAT, like everything electric. **Paint** picks one of the airplane's color schemes and
-**Background** switches between a dim hangar and daylight. A browser without WebGL shows a one-line note and the word
-list instead. The 3D view uses [three.js](https://threejs.org/) (MIT license, copied unchanged into
+There are no labels over the picture; the list under the view names every part and what it is doing. Lights need
+MASTER BAT, like everything electric. The view has one fixed look: the default paint (white with red and navy
+stripes) in a dim hangar, where the lights show best. Other paint schemes and a daylight background are code-only
+options (`view3d.setLivery()`, `view3d.setMode('day')`, and the skin contract below). A browser without WebGL shows a
+one-line note and the word list instead. The 3D view uses [three.js](https://threejs.org/) (MIT license, copied unchanged into
 `demo/vendor/three.module.min.js`, release r170, with its license in `demo/vendor/three-LICENSE`); there is still no
 build step. The library itself (`src/`) has no dependencies.
 
@@ -553,10 +556,11 @@ and what you saw.
 ## Tests
 
 ```sh
-npm test                                  # = node --test test/: library against the mock panels, no browser
+npm test                                  # = node --test test/: library against the mock panels, demo dashboard state, no browser
 node test/browser-demo.mjs URL [shotsdir]  # demo page with Playwright: clicks and drags the pictures, checks the
                                           # 3D view (SwiftShader WebGL: real pixels for the cabin lights, taxi
-                                          # light and cowl flaps), paint, layout at 1440x760,
+                                          # light and cowl flaps), stowed gear inside the wings, the dashboard,
+                                          # paint, layout at 1440x760,
                                           # 1280x700 and phone width
 ```
 

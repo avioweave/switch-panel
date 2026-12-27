@@ -16,7 +16,7 @@ import { SwitchPanels, createMockSwitchPanels, decodeInput, routeWords, STUCK_WO
 import { createAirplane, setSwitch, setMagneto, setGearLever, step, gearLights, readout } from './airplane.js';
 import { drawPicture, hitTest, nearestMagneto, gearAt, PICTURE_W, PICTURE_H } from './picture.js';
 import { partItems } from './parts.js';
-import { LIVERY_PATTERNS, LIVERY_PALETTES } from './plane3d/livery.js';
+import { createDash } from './dash.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -392,17 +392,16 @@ if (!params.has('flat')) {
 if (view3d) {
   view3d.sync(plane);
   view3d.start();
-  LIVERY_PATTERNS.forEach((p) => $('pattern').append(new Option(p, p)));
-  LIVERY_PALETTES.forEach((p, i) => $('palette').append(new Option(p.name, i)));
-  const paint = () => view3d.setLivery({ pattern: $('pattern').value, colors: LIVERY_PALETTES[Number($('palette').value)] });
-  $('pattern').onchange = paint; $('palette').onchange = paint;
-  $('mode').onchange = () => view3d.setMode($('mode').value);
+  // one fixed look: the default paint (white with red and navy stripes) in the dim hangar, where the lights show
+  // best. view3d.setLivery() and view3d.setMode('day') stay as code-only options.
 } else {
   $('view3d').classList.add('flat');
   $('view3d').querySelector('.nogl').hidden = false;
 }
+const dash = createDash($('dash'));
 function tick() {
   step(plane, 0.05);
+  dash(plane);
   const lights = gearLights(plane);
   const all = [...panels.panels, ...($('previewBox').hidden ? [] : [preview])];
   for (const p of all) {

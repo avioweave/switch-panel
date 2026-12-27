@@ -72,6 +72,11 @@ const region = (what, r = 12) => page.evaluate(([what, r]) => {
   const n = d.length / 4;
   return { at: [x, y], r: R / n, g: G / n, b: B / n, sum: (R + G + B) / n, px: Array.from(d) };
 }, [what, r]);
+// the dashboard over the bottom of the 3D view: what its gauges and lamps show (data-* set by dash.js) and how it looks
+const dashNow = () => page.evaluate(() => {
+  const d = document.getElementById('dash'), lit = (i) => d.querySelectorAll('.lamp')[i].classList.contains('lit');
+  return { dark: d.classList.contains('dark'), volts: +d.dataset.volts, amps: +d.dataset.amps, press: +d.dataset.press, alt: d.dataset.alt, pump: d.dataset.pump, lamps: [0, 1, 2].map(lit), words: d.querySelector('svg').getAttribute('aria-label') };
+});
 const short = (q) => JSON.stringify({ at: q.at, r: Math.round(q.r), g: Math.round(q.g), b: Math.round(q.b) });
 const settle = async (n = 8) => { for (let i = 0; i < n; i++) await view(0.1); };   // let animations (cowl flaps) finish
 
@@ -86,8 +91,12 @@ check('preview switch positions known at once (pretend panel answers the feature
 check('systems table has 9 rows', ui.rows === 9, String(ui.rows));
 await wait(300);
 check('gear down with no battery: lights dark', isDark(await lightPixel('#preview', 'nose')));
+let dsh = await dashNow();
+check('dashboard dark without MASTER BAT: needles at rest, lamps off', dsh.dark && dsh.volts === 0 && dsh.amps === 0 && dsh.press === 0 && dsh.lamps.every((l) => !l), JSON.stringify(dsh));
 await click('#preview', 'switch', 'BAT');
 await wait(300);
+dsh = await dashNow();
+check('MASTER BAT on: dashboard lights up, about 24 volts, BAT ON lamp, ammeter shows the battery giving current', !dsh.dark && dsh.volts > 22 && dsh.volts < 25.5 && dsh.amps < 0 && dsh.lamps[0] && !dsh.lamps[1] && !dsh.lamps[2] && dsh.alt === 'off', JSON.stringify(dsh));
 let s = await page.evaluate(() => ({ lights: demo.preview.shown, mock: demo.previewBus.panels[0].shown, bat: demo.plane.switches.BAT }));
 check('MASTER BAT click: battery on, three green gear lights', s.bat && Object.values(s.lights).every((c) => c === 'green'), JSON.stringify(s));
 check('page mirror = byte the pretend panel received', JSON.stringify(s.lights) === JSON.stringify(s.mock));
@@ -102,6 +111,19 @@ await click('#preview', 'magneto', 'BOTH');
 await wait(800);
 s = await page.evaluate(() => ({ running: demo.plane.running, rpm: Math.round(demo.plane.rpm), mag: demo.preview.state.magneto }));
 check('FUEL PUMP + START, back to BOTH: engine running', s.running && s.mag === 'BOTH' && s.rpm > 2000, JSON.stringify(s));
+dsh = await dashNow();
+check('FUEL PUMP on: dashboard PUMP ON lamp lit, fuel pressure needle up', dsh.pump === 'on' && dsh.lamps[2] && dsh.press > 0, JSON.stringify(dsh));
+await click('#preview', 'switch', 'ALT');
+await wait(250);
+dsh = await dashNow();
+check('MASTER ALT on with the engine running: CHARGING lamp, ammeter positive, 28 volts', dsh.alt === 'charging' && dsh.lamps[1] && dsh.amps > 0 && dsh.volts === 28, JSON.stringify(dsh));
+await page.locator('#view3d .viewport').screenshot({ path: `${out}/view3d-dash-charging.png` });
+await click('#preview', 'switch', 'ALT');
+await click('#preview', 'switch', 'FUEL');
+await wait(250);
+dsh = await dashNow();
+check('ALT and FUEL PUMP off again: CHARGING and PUMP ON lamps out (the running engine keeps fuel pressure)', dsh.alt === 'off' && !dsh.lamps[1] && !dsh.lamps[2] && dsh.pump === 'off' && dsh.press > 0, JSON.stringify(dsh));
+await click('#preview', 'switch', 'FUEL');
 let v = await view(0.1);
 check('3D view: propeller turning fast shows the blur disc', v.propRpm > 2000 && v.propDisc > 0.9, JSON.stringify({ rpm: v.propRpm, disc: v.propDisc }));
 const a0 = (await view(0.02)).propAngle, a1 = (await view(0.004)).propAngle;
@@ -110,8 +132,13 @@ await click('#preview', 'switch', 'NAV');
 await wait(200);
 v = await view();
 check('NAV on: the 3D view shows the nav lights', v.lights.nav === true, JSON.stringify(v.lights));
-s = await page.evaluate(() => [...document.querySelectorAll('#view3d .tag')].map((t) => t.dataset.key).sort().join(','));
-check('3D view: labels only where the picture needs one (cowl flaps, nose and main wheels; no nav, beacon, pitot ...)', s === 'cowl,mainGear,noseGear', s);
+s = await page.evaluate(() => {
+  const vp = document.querySelector('#view3d .viewport');
+  const text = [...vp.querySelectorAll('*')].filter((e) => !e.closest('#dash') && e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())).length;
+  return { tags: document.querySelectorAll('#view3d .tag, #view3d .labels, #view3d .chips').length, text, pickers: document.querySelectorAll('#pattern, #palette, #mode, #view3d select').length, mode: demo.view3d.state.mode, pattern: demo.view3d.render(0).livery.pattern };
+});
+check('3D view: no labels or pointers over the picture (only the dashboard), no paint or background pickers', s.tags === 0 && s.text === 0 && s.pickers === 0, JSON.stringify(s));
+check('3D view: one fixed look, the default paint (stripes) in the dim hangar', s.mode === 'dim' && s.pattern === 'stripes', JSON.stringify(s));
 s = await page.evaluate(() => ({ n: document.querySelectorAll('#partsList li').length, bat: document.querySelector('#partsList li').textContent }));
 check('word list: 15 plain-words lines, battery on', s.n === 15 && /Battery: on/.test(s.bat), JSON.stringify(s));
 // the cabin: PANEL lights the seats warm; AVIONICS adds a red glow from the radio stack
@@ -178,6 +205,33 @@ s = await page.evaluate(() => demo.previewBus.panels[0].shown);
 check('gear up and stowed: lights off', Object.values(s).every((c) => c === 'off'), JSON.stringify(s));
 s = await page.evaluate(() => demo.partItems(demo.plane).find(([n]) => n === 'Wheels')[1]);
 check('word list: wheels folded away after the transit', /nose up/.test(s) && /main up/.test(s), s);
+// folded gear stays inside the wing and the nose: every vertex of each stowed wheel and leg is below the top skin and
+// above the bottom skin right over and under it (rays straight down and up onto the fuselage and wings)
+await view(0.05);
+s = await page.evaluate(async () => {
+  const THREE = await import('three');
+  const g = demo.view3d.plane.group; g.updateMatrixWorld(true);
+  const shell = ['fuselage', 'wing-left', 'wing-right'].map((n) => g.getObjectByName(n));
+  const ray = new THREE.Raycaster(), P = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0), out = {};
+  for (const name of ['wheel-left', 'wheel-right', 'wheel-nose', 'strut-left', 'strut-right', 'strut-nose']) {
+    let above = -9, below = -9, miss = 0;
+    g.getObjectByName(name).traverse((m) => {
+      if (!m.isMesh) return;
+      const pos = m.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        P.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        ray.set(new THREE.Vector3(P.x, 20, P.z), down); const top = ray.intersectObjects(shell, false)[0];
+        ray.set(new THREE.Vector3(P.x, -20, P.z), up); const bot = ray.intersectObjects(shell, false)[0];
+        if (!top || !bot) { miss++; continue; }
+        above = Math.max(above, P.y - top.point.y); below = Math.max(below, bot.point.y - P.y);
+      }
+    });
+    const b = new THREE.Box3().setFromObject(g.getObjectByName(name));
+    out[name] = { above: +above.toFixed(3), below: +below.toFixed(3), miss, top: +b.max.y.toFixed(3) };
+  }
+  return out;
+});
+check('gear up: stowed wheels and legs stay inside the wings and nose (none pokes through the top or hangs below)', Object.values(s).every((r) => r.miss === 0 && r.above < -0.005 && r.below < 0.005), JSON.stringify(s));
 v = await view();
 check('3D view: gear up, main doors closed again', v.gear.nose === 0 && v.gear.left === 0 && v.doors.left === 0, JSON.stringify({ gear: v.gear, doors: v.doors }));
 await page.locator('#plane3d').screenshot({ path: `${out}/view3d-gear-up.png` });
@@ -192,6 +246,8 @@ await click('#preview', 'switch', 'AVIONICS');
 await wait(200);
 v = await view();
 check('PANEL and AVIONICS on with MASTER BAT off: the cabin stays dark', !v.cabin.panel && !v.cabin.avionics && !v.lights.panel, JSON.stringify(v.cabin));
+dsh = await dashNow();
+check('MASTER BAT off again: the dashboard goes dark', dsh.dark && dsh.volts === 0 && dsh.lamps.every((l) => !l) && /no electricity/.test(dsh.words), JSON.stringify(dsh));
 await click('#preview', 'switch', 'PANEL');
 await click('#preview', 'switch', 'AVIONICS');
 await click('#preview', 'gear', 'down');
@@ -255,10 +311,6 @@ s = await page.evaluate(async () => {
 });
 check('paint: all 5 patterns x 6 palettes draw a 1024x256 texture with primary bands', s.length === 30 && s.every((x) => x.w === 1024 && x.h === 256 && x.prim > 200), JSON.stringify(s.filter((x) => !(x.prim > 200)).slice(0, 3)));
 check('paint: registration marks contrast with every base (> 0.45)', s.every((x) => x.contrast > 0.45), JSON.stringify(s.map((x) => x.contrast.toFixed(2))));
-await page.selectOption('#pattern', 'swoosh'); await page.selectOption('#palette', '2');
-await wait(150);
-s = await page.evaluate(() => demo.view3d.render(0).livery);
-check('Paint picker: swoosh + teal and ochre reach the 3D airplane', s.pattern === 'swoosh' && s.colors.primary === 0x176b72, JSON.stringify(s));
 // no WebGL: the word list carries everything, with a one-line note, and no flat side-view drawing
 await page.goto(base + '?flat=1');
 await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
@@ -392,7 +444,8 @@ await page.evaluate(() => demo.view3d?.stop());   // SwiftShader: draw only when
 await page.click('#connect');
 await page.waitForFunction(() => document.querySelectorAll('#panelList .card').length === 1, null, { timeout: 10000 });
 await click('#panelList .card canvas', 'switch', 'BAT');
-await page.waitForFunction(() => demo.panels.panels[0].lastWrite, null, { timeout: 5000 }).catch(() => {});   // the first write waits 300 ms
+// the first write waits 300 ms; a busy machine (SwiftShader compiling the 3D view at load) can take much longer
+await page.waitForFunction(() => demo.panels.panels[0].lastWrite, null, { timeout: 20000 }).catch(() => {});
 await wait(300);
 s = await page.evaluate(() => ({ status: document.querySelector('#panelList .lightstatus').textContent, log: [...document.querySelectorAll('#log li')].map((li) => li.textContent) }));
 check('failed light write: card shows the error name and text', /last write FAILED: NotAllowedError: Failed to write the feature report/.test(s.status), s.status);
@@ -421,7 +474,7 @@ await page.waitForFunction(() => window.demo, null, { timeout: 30000 });
 await page.evaluate(() => demo.view3d?.stop());   // SwiftShader: draw only when a check asks (view())
 await page.click('#connect');
 await page.waitForFunction(() => document.querySelectorAll('#panelList .card').length === 1, null, { timeout: 10000 });
-await page.waitForFunction(() => demo.panels.panels[0].stuck, null, { timeout: 8000 }).catch(() => {});
+await page.waitForFunction(() => demo.panels.panels[0].stuck, null, { timeout: 20000 }).catch(() => {});   // generous: slow under load
 await click('#panelList .card canvas', 'switch', 'BAT');
 await wait(400);
 s = await page.evaluate(() => ({ stuck: demo.panels.panels[0].stuck, box: !document.querySelector('#panelList .stuckbox').hidden, text: document.querySelector('#panelList .stuckbox').textContent,
@@ -463,7 +516,7 @@ check('first flip: every position known (TAXI on, magneto OFF, lever down)', s.k
 const rectsOf = (pg) => pg.evaluate(() => {
   const r = (el) => { const b = el.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
   const panel = document.querySelector('#panelList .card canvas') || document.querySelector('#preview');
-  return { panel: r(panel), view: r(document.querySelector('#plane3d')), status: r(panel.closest('.card').querySelector('.lightstatus')), vh: innerHeight, scrollY };
+  return { panel: r(panel), view: r(document.querySelector('#plane3d')), dash: r(document.getElementById('dash')), status: r(panel.closest('.card').querySelector('.lightstatus')), vh: innerHeight, scrollY };
 });
 for (const [w, h] of [[1440, 760], [1280, 700]]) for (const q of ['', '?mock=1&panels=1']) {
   const pg = await browser.newPage({ viewport: { width: w, height: h } });
@@ -474,7 +527,7 @@ for (const [w, h] of [[1440, 760], [1280, 700]]) for (const q of ['', '?mock=1&p
   if (q) { await pg.click('#connect'); await pg.waitForFunction(() => document.querySelectorAll('#panelList .card').length === 1, null, { timeout: 10000 }); }
   await pg.waitForTimeout(400);
   const r = await rectsOf(pg);
-  check(`layout ${w}x${h}${q ? ' with a connected panel' : ''}: panel picture and 3D view both fully on screen`, r.panel[3] <= r.vh && r.view[3] <= r.vh && r.status[3] <= r.vh && r.view[0] >= r.panel[2] && r.scrollY === 0, JSON.stringify(r));
+  check(`layout ${w}x${h}${q ? ' with a connected panel' : ''}: panel picture and 3D view (with its dashboard inside) fully on screen`, r.panel[3] <= r.vh && r.view[3] <= r.vh && r.status[3] <= r.vh && r.view[0] >= r.panel[2] && r.scrollY === 0 && r.dash[0] >= r.view[0] && r.dash[2] <= r.view[2] && r.dash[1] >= r.view[1] && r.dash[3] <= r.view[3], JSON.stringify(r));
   if (w === 1440) await pg.screenshot({ path: `${out}/layout-${w}x${h}${q ? '-mock' : ''}.png` });
   await pg.close();
 }
@@ -484,8 +537,8 @@ for (const [w, h] of [[1440, 760], [1280, 700]]) for (const q of ['', '?mock=1&p
   await pg.goto(base);
   await pg.waitForFunction(() => window.demo, null, { timeout: 30000 });
   await pg.waitForTimeout(400);
-  const r = await pg.evaluate(() => ({ labels: getComputedStyle(document.querySelector('#view3d .labels')).display, words: document.querySelectorAll('#partsList li').length, wide: document.documentElement.scrollWidth <= innerWidth + 1 }));
-  check('phone: no labels over the 3D view, the word list carries them, no sideways scrolling', r.labels === 'none' && r.words === 15 && r.wide, JSON.stringify(r));
+  const r = await pg.evaluate(() => ({ labels: document.querySelectorAll('#view3d .tag, #view3d .labels').length, words: document.querySelectorAll('#partsList li').length, wide: document.documentElement.scrollWidth <= innerWidth + 1 }));
+  check('phone: no labels over the 3D view, the word list carries them, no sideways scrolling', r.labels === 0 && r.words === 15 && r.wide, JSON.stringify(r));
   await pg.screenshot({ path: `${out}/layout-phone.png`, fullPage: true });
   await pg.close();
 }

@@ -36,16 +36,10 @@
     <figure id="view3d" class="view3d">
       <div class="viewport">
         <canvas id="plane3d" aria-label="3D view of the pretend airplane"></canvas>
-        <div class="labels"><svg aria-hidden="true"></svg></div>
-        <div class="chips"></div>
+        <div id="dash" class="dash"></div>
       </div>
       <p class="nogl" hidden>This browser can't draw 3D (no WebGL), so the airplane isn't shown. The word list below
         tells what every part is doing.</p>
-      <figcaption class="paint">
-        <label>Paint <select id="pattern"></select></label>
-        <select id="palette" aria-label="Paint colors"></select>
-        <label>Background <select id="mode"><option value="dim">dim hangar</option><option value="day">daylight</option></select></label>
-      </figcaption>
     </figure>
   </div>
 
@@ -67,8 +61,8 @@
       airplane with retractable gear, up on jacks in a hangar so its gear can swing. Try it like a pilot: MASTER BAT on
       (three green gear lights), FUEL PUMP on, magneto knob to START, then back to BOTH. Move the gear lever and watch
       the doors open, the wheels fold away and the gear lights go red, then dark. Every switch shows up on the 3D
-      airplane, in its labels or in the small boxes in its corner. The Paint menu tries the airplane's other color
-      schemes.</p>
+      airplane or on the small dashboard at the bottom of its view (battery volts, the alternator's ammeter and
+      charging lamp, fuel pressure and the fuel pump lamp).</p>
   </section>
 </main>
 <script type="module" src="demo/main.js"></script>
