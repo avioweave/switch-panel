@@ -1,0 +1,214 @@
+// Run with:  node --test test/
+// Everything here runs against the mock panel (src/mock.js); no hardware or browser needed.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  SwitchPanels, createMockSwitchPanels, decodeInput, looksLikeInput, inputValue, buildReport, decodeReport, toHex,
+  SWITCHES, SWITCH_NAMES, MAGNETO, MAGNETO_POSITIONS, GEAR, FILTERS,
+} from '../src/index.js';
+
+const settle = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const report = (byte, mask) => { const u8 = new Uint8Array(3); u8[byte] = mask; return u8; };
+function collect(panel, type) { const list = []; panel.addEventListener(type, (e) => list.push(e.detail)); return list; }
+async function setup(opts = {}, n = 1) {
+  const bus = createMockSwitchPanels(n, opts);
+  const panels = new SwitchPanels({ hid: bus.hid, ...opts });
+  return { bus, panels };
+}
+
+// ---- the bit tables from the sources (fpanels README.adoc, saitek-plugin-xplane panel_info.txt)
+test('every input bit decodes to the right control', () => {
+  assert.deepEqual(SWITCHES, {
+    BAT: [0, 0x01], ALT: [0, 0x02], AVIONICS: [0, 0x04], FUEL: [0, 0x08], DE_ICE: [0, 0x10], PITOT: [0, 0x20],
+    COWL: [0, 0x40], PANEL: [0, 0x80], BEACON: [1, 0x01], NAV: [1, 0x02], STROBE: [1, 0x04], TAXI: [1, 0x08], LANDING: [1, 0x10],
+  });
+  assert.deepEqual(MAGNETO, { OFF: [1, 0x20], R: [1, 0x40], L: [1, 0x80], BOTH: [2, 0x01], START: [2, 0x02] });
+  assert.deepEqual(GEAR, { UP: [2, 0x04], DOWN: [2, 0x08] });
+  assert.equal(SWITCH_NAMES.length, 13);                                 // "thirteen two position switches" (fpanels)
+  for (const n of SWITCH_NAMES) {
+    const s = decodeInput(report(...SWITCHES[n])).switches;
+    assert.deepEqual(Object.keys(s).filter((k) => s[k]), [n], n);
+  }
+  for (const p of MAGNETO_POSITIONS) assert.equal(decodeInput(report(...MAGNETO[p])).magneto, p);
+  assert.equal(decodeInput(report(2, 0x04)).gear, 'up');
+  assert.equal(decodeInput(report(2, 0x08)).gear, 'down');
+  assert.equal(decodeInput(report(2, 0x00)).gear, null);                 // lever between positions
+  assert.equal(decodeInput(report(2, 0x0c)).gear, null);                 // both bits: impossible, not trusted
+  assert.equal(decodeInput(new Uint8Array([0, 0x60, 0])).magneto, null); // two knob positions: not trusted
+  // all 20 used bits, nothing unknown hides in the table (bits 4-7 of byte 2 are unused per both sources)
+  const all = [...Object.values(SWITCHES), ...Object.values(MAGNETO), ...Object.values(GEAR)];
+  assert.equal(all.reduce((n, [byte, mask]) => n | (mask << (8 * byte)), 0), 0x0fffff);
+  assert.equal(inputValue(new Uint8Array([0x01, 0x20, 0x08])), 0x082001);
+  assert.deepEqual(FILTERS, [{ vendorId: 0x06a3, productId: 0x0d67 }]);
+});
+
+test('gear lights: one byte, green/red/yellow per light, both ways', () => {
+  assert.equal(toHex(buildReport({})), '00');
+  assert.equal(toHex(buildReport({ nose: 'green' })), '01');
+  assert.equal(toHex(buildReport({ left: 'green' })), '02');
+  assert.equal(toHex(buildReport({ right: 'green' })), '04');
+  assert.equal(toHex(buildReport({ nose: 'red' })), '08');
+  assert.equal(toHex(buildReport({ left: 'red' })), '10');
+  assert.equal(toHex(buildReport({ right: 'red' })), '20');
+  assert.equal(toHex(buildReport({ nose: 'yellow', left: 'yellow', right: 'yellow' })), '3f');   // xplane: 0x09/0x12/0x24 "orange"
+  assert.equal(toHex(buildReport({ nose: 'green', left: 'green', right: 'green' })), '07');
+  assert.throws(() => buildReport({ nose: 'blue' }), /use off, green, red or yellow/);
+  for (const b of [0x00, 0x07, 0x38, 0x3f, 0x09, 0x12, 0x24, 0x15]) assert.equal(buildReport(decodeReport([b]))[0], b);
+  assert.deepEqual(decodeReport([0x09 | 0x02 | 0x20]), { nose: 'yellow', left: 'green', right: 'red' });
+});
+
+test('looksLikeInput only accepts real switch reports', () => {
+  assert.equal(looksLikeInput([0x00, 0x20, 0x08]), true);               // everything off, magneto OFF, gear down
+  assert.equal(looksLikeInput([0xff, 0x1f | 0x80, 0x04]), true);
+  assert.equal(looksLikeInput([0x07]), false);                           // a light byte is not a switch report
+  assert.equal(looksLikeInput([0x00, 0x00, 0x08]), false);               // no magneto position
+  assert.equal(looksLikeInput([0x00, 0x20, 0x00]), false);               // no gear position
+  assert.equal(looksLikeInput([0x00, 0x20, 0x18]), false);               // unused bit set
+});
+
+test('connect: the first report fires every control once with initial: true, then only changes', async () => {
+  const { bus, panels } = await setup({ getFeature: 'none' });
+  let panel;
+  panels.addEventListener('connect', (e) => { panel = e.detail.panel; });
+  await panels.connect();
+  const sw = collect(panel, 'switch'), mag = collect(panel, 'magneto'), gear = collect(panel, 'gear');
+  assert.equal(panel.known, false);
+  assert.equal(panel.state.magneto, null);
+  const m = bus.panels[0];
+  m.flip('BAT');
+  assert.equal(panel.known, true);
+  assert.equal(sw.length, 13);
+  assert.ok(sw.every((d) => d.initial));
+  assert.deepEqual(sw.filter((d) => d.on).map((d) => d.control), ['BAT']);
+  assert.deepEqual(mag, [{ panel, position: 'OFF', initial: true }]);
+  assert.deepEqual(gear, [{ panel, position: 'down', initial: true }]);
+  m.flip('LANDING'); m.flip('BAT', false); m.setMagneto('BOTH'); m.setGear('up');
+  assert.deepEqual(sw.slice(13).map((d) => [d.control, d.on, d.initial]), [['LANDING', true, false], ['BAT', false, false]]);
+  assert.deepEqual(mag.slice(1).map((d) => d.position), ['BOTH']);
+  assert.deepEqual(gear.slice(1).map((d) => d.position), ['up']);
+  assert.deepEqual(panel.state, { switches: { ...Object.fromEntries(SWITCH_NAMES.map((n) => [n, false])), LANDING: true }, magneto: 'BOTH', gear: 'up' });
+  m.raw([0, 0x00, 0x00]);                                                 // knob and lever between positions
+  assert.equal(panel.state.magneto, 'BOTH');                              // keeps the last real position
+  assert.equal(panel.state.gear, 'up');
+});
+
+test('readState: switch positions read on connect when the panel answers like a switch report', async () => {
+  for (const mode of ['state', 'with-id']) {
+    const { bus, panels } = await setup({ getFeature: mode });
+    bus.panels[0].flip('NAV', true);                                       // set before connecting (not open: no report)
+    bus.panels[0].setGear('up');
+    let sw = [];
+    panels.addEventListener('connect', (e) => { sw = collect(e.detail.panel, 'switch'); });
+    const panel = await panels.connect();
+    assert.equal(panel.known, true, mode);
+    assert.equal(panel.state.switches.NAV, true);
+    assert.equal(panel.state.gear, 'up');
+    assert.equal(panel.state.magneto, 'OFF');
+    assert.equal(sw.length, 13);
+  }
+  for (const mode of ['lights', 'none']) {                                // a wrong answer never invents switch flips
+    const { panels } = await setup({ getFeature: mode });
+    const panel = await panels.connect();
+    assert.equal(panel.known, false, mode);
+    assert.equal(panel.state.gear, null);
+  }
+  const { panels } = await setup({ readOnOpen: false });
+  assert.equal((await panels.connect()).known, false);
+});
+
+test('reverseGear swaps the lever', async () => {
+  const { bus, panels } = await setup({ reverseGear: true, getFeature: 'none' });
+  const panel = await panels.connect();
+  bus.panels[0].setGear('up');
+  assert.equal(panel.state.gear, 'down');
+});
+
+test('setGearLights: sends one byte, merges, coalesces, skips repeats, rejects bad colors', async () => {
+  const { bus, panels } = await setup({ writeMs: 3 });
+  const panel = await panels.connect();
+  await settle(10);
+  const m = bus.panels[0];
+  assert.deepEqual(m.reports.map((r) => [r.reportId, toHex(r.bytes)]), [[0, '00']]);   // lights off on open
+  panel.setGearLights('red');
+  panel.setGearLight('nose', 'green');
+  panel.setGearLights({ left: 'green' });
+  await settle(20); await panel.settled();
+  assert.deepEqual(m.shown, { nose: 'green', left: 'green', right: 'red' });
+  assert.deepEqual(panel.shown, m.shown);
+  assert.ok(m.reports.length <= 3, `coalesced: ${m.reports.length} reports`);
+  const before = m.reports.length;
+  panel.setGearLights({ nose: 'green' });                                  // nothing changed: no USB traffic
+  await settle(10);
+  assert.equal(m.reports.length, before);
+  assert.throws(() => panel.setGearLights({ right: 'purple' }), /purple/);
+  assert.deepEqual(panel.output, { nose: 'green', left: 'green', right: 'red' });   // a bad call changes nothing
+  panel.clear(); await settle(10);
+  assert.deepEqual(m.shown, { nose: 'off', left: 'off', right: 'off' });
+  assert.ok(m.reports.every((r) => r.bytes.length === 1));
+});
+
+test('feature length follows the descriptor; falls back to 1 byte without one', async () => {
+  const { bus, panels } = await setup({ noDescriptor: true });
+  const panel = await panels.connect();
+  panel.setGearLights('green'); await settle(10);
+  assert.equal(bus.panels[0].reports.at(-1).bytes.length, 1);
+});
+
+test('errors: failed open and failed light writes are explained', async () => {
+  let { panels } = await setup({ failOpen: true });
+  await assert.rejects(panels.connect(), /Could not open the panel/);
+  const s = await setup({ failFeature: true });
+  const panel = await s.panels.connect();
+  const errors = collect(panel, 'error');
+  panel.setGearLights('green'); await settle(10);
+  assert.match(errors.at(-1).message, /Could not set the gear lights/);
+});
+
+test('identify blinks the panel number in yellow, then restores app lights set meanwhile', async () => {
+  const { bus, panels } = await setup({}, 2);
+  const a = await panels.connect(), b = await panels.connect();
+  assert.deepEqual([a.id, b.id], ['panel 1', 'panel 2']);
+  b.setGearLights('green');
+  b.identify(450);
+  await settle(20);
+  assert.deepEqual(bus.panels[1].shown, { nose: 'yellow', left: 'yellow', right: 'off' });
+  b.setGearLights({ right: 'red' });                                       // app keeps updating during identify
+  await settle(330);
+  assert.deepEqual(bus.panels[1].shown, { nose: 'off', left: 'off', right: 'off' });   // blink off phase
+  await settle(200);
+  assert.deepEqual(bus.panels[1].shown, { nose: 'green', left: 'green', right: 'red' });
+  assert.equal(bus.panels[0].reports.length, 1);                           // panel 1 untouched
+});
+
+test('several panels: numbering, already-connected error, unplug, replug, forget', async () => {
+  const { bus, panels } = await setup({ getFeature: 'none' }, 3);
+  const a = await panels.connect(), b = await panels.connect();
+  bus.pickNext(0);
+  await assert.rejects(panels.connect(), /already connected/);
+  bus.panels[1].flip('TAXI');
+  assert.equal(b.state.switches.TAXI, true);
+  assert.equal(a.state.switches.TAXI, false);
+  bus.panels[0].unplug(); await settle();
+  assert.deepEqual(panels.panels.map((p) => p.id), ['panel 2']);
+  const c = await panels.connect();                                        // lowest free number is reused
+  assert.equal(c.id, 'panel 1');
+  bus.panels[0].plugIn(); await settle();                                  // allowed before: opens without a click
+  assert.deepEqual(panels.panels.map((p) => p.id).sort(), ['panel 1', 'panel 2', 'panel 3']);
+  await panels.forget(b);
+  assert.equal(panels.panels.length, 2);
+  await panels.forgetAll();
+  assert.equal(panels.panels.length, 0);
+  assert.deepEqual(await bus.hid.getDevices(), []);
+  const again = new SwitchPanels({ hid: bus.hid });
+  assert.deepEqual(await again.reconnect(), []);
+});
+
+test('reconnect reopens allowed panels without a chooser', async () => {
+  const { bus, panels } = await setup({}, 2);
+  await panels.connect(); await panels.connect();
+  for (const p of [...panels.panels]) await p.close();
+  const fresh = new SwitchPanels({ hid: bus.hid });
+  const list = await fresh.reconnect();
+  assert.equal(list.length, 2);
+  assert.ok(list.every((p) => p.connected && p.known));
+});
