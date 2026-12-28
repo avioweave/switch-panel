@@ -327,13 +327,13 @@ s = await page.evaluate(async () => {
     const want = [colors.primary >> 16, (colors.primary >> 8) & 255, colors.primary & 255];
     let prim = 0;
     for (let i = 0; i < d.length; i += 16) if (Math.abs(d[i] - want[0]) + Math.abs(d[i + 1] - want[1]) + Math.abs(d[i + 2] - want[2]) < 12) prim++;
-    out.push({ pattern, name: colors.name, w: img.width, h: img.height, prim, contrast: luminance(colors.base) - luminance(st.livery.marks) });
+    out.push({ pattern, name: colors.name, w: img.width, h: img.height, prim, contrast: Math.abs(luminance(colors.base) - luminance(st.livery.marks)) });
   }
   demo.view3d.setLivery({});
   return out;
 });
-check('paint: all 5 patterns x 6 palettes draw a 1024x256 texture with primary bands', s.length === 30 && s.every((x) => x.w === 1024 && x.h === 256 && x.prim > 200), JSON.stringify(s.filter((x) => !(x.prim > 200)).slice(0, 3)));
-check('paint: registration marks contrast with every base (> 0.45)', s.every((x) => x.contrast > 0.45), JSON.stringify(s.map((x) => x.contrast.toFixed(2))));
+check('paint: all 5 patterns x 12 palettes draw a 1024x256 texture with primary bands', s.length === 60 && s.every((x) => x.w === 1024 && x.h === 256 && x.prim > 200), JSON.stringify(s.filter((x) => !(x.prim > 200)).slice(0, 3)));
+check('paint: registration marks contrast with every base, light or dark (> 0.45)', s.every((x) => x.contrast > 0.45), JSON.stringify(s.map((x) => x.contrast.toFixed(2))));
 // no WebGL: the word list carries everything, with a one-line note, and no flat side-view drawing
 await page.goto(base + '?flat=1');
 await page.waitForFunction(() => window.demo, null, { timeout: 30000 });

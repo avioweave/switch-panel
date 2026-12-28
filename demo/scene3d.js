@@ -26,7 +26,8 @@ export function createView3d(figure, { livery = {} } = {}) {
   const fill = new THREE.DirectionalLight(0xe6eefc, 0.5); fill.position.set(-5, 1.2, -7);
   scene.add(hemi, sun, fill);
 
-  const plane = buildRetractablePlane({ ...livery, level: 'high' });   // the most detailed level, always
+  // the most detailed level, always; demo mode keeps the teaching glows (pitot heat, blue de-ice)
+  const plane = buildRetractablePlane({ ...livery, level: 'high', mode: 'demo' });
   scene.add(plane.group);
 
   // hangar floor: a big disc, lighter under the airplane, with faint rings, so the wheels stand out and the light
