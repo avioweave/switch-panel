@@ -332,7 +332,7 @@ s = await page.evaluate(async () => {
   demo.view3d.setLivery({});
   return out;
 });
-check('paint: all 5 patterns x 12 palettes draw a 1024x256 texture with primary bands', s.length === 60 && s.every((x) => x.w === 1024 && x.h === 256 && x.prim > 200), JSON.stringify(s.filter((x) => !(x.prim > 200)).slice(0, 3)));
+check('paint: all 6 patterns x 14 palettes draw a 1024x256 texture with primary bands', s.length === 84 && s.every((x) => x.w === 1024 && x.h === 256 && x.prim > 200), JSON.stringify(s.filter((x) => !(x.prim > 200)).slice(0, 3)));
 check('paint: registration marks contrast with every base, light or dark (> 0.45)', s.every((x) => x.contrast > 0.45), JSON.stringify(s.map((x) => x.contrast.toFixed(2))));
 // no WebGL: the word list carries everything, with a one-line note, and no flat side-view drawing
 await page.goto(base + '?flat=1');

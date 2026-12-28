@@ -4,7 +4,7 @@
 // (dash.js) and the word list under the view carry the words.
 // Returns null when the browser has no WebGL (main.js then shows the word list only).
 import * as THREE from 'three';
-import { buildRetractablePlane, LIVERY_PALETTES } from './vendor/avioweave-hangar/src/index.js';
+import { buildRetractablePlane, LIVERY_PALETTES, LIVERY_PRESETS } from './vendor/avioweave-hangar/src/index.js';
 import { outsideLights, hasPower, cowlOpen } from './airplane.js';
 
 export function webglAvailable() {
@@ -27,7 +27,8 @@ export function createView3d(figure, { livery = {} } = {}) {
   scene.add(hemi, sun, fill);
 
   // the most detailed level, always; demo mode keeps the teaching glows (pitot heat, blue de-ice)
-  const plane = buildRetractablePlane({ ...livery, level: 'high', mode: 'demo' });
+  // the device demos keep the classic red and navy stripes (the hangar's default is now the AvioWeave scheme)
+  const plane = buildRetractablePlane({ ...LIVERY_PRESETS[1], ...livery, level: 'high', mode: 'demo' });
   scene.add(plane.group);
 
   // hangar floor: a big disc, lighter under the airplane, with faint rings, so the wheels stand out and the light
