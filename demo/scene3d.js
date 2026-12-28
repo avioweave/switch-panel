@@ -1,6 +1,7 @@
 // scene3d.js - the demo's 3D quarter view: the retractable plane (Needle, from the AvioWeave Hangar package, vendored in
 // demo/vendor/avioweave-hangar/ by `npm run sync-hangar`) on jacks in a hangar, seen from the front
-// left and a little above, driven by the pretend airplane (airplane.js). No text over the picture: the dashboard
+// left and a little above, driven by the pretend airplane (airplane.js); the landing, taxi and nav lights show on
+// the hangar floor. No text over the picture: the dashboard
 // (dash.js) and the word list under the view carry the words.
 // Returns null when the browser has no WebGL (main.js then shows the word list only).
 import * as THREE from 'three';
@@ -68,6 +69,22 @@ export function createView3d(figure, { livery = {} } = {}) {
     plane.lamps[m.userData.name].lens.getWorldPosition(m.position);
     m.position.set(m.position.x, floor.position.y + 0.005, m.position.z - m.userData.ahead);
   };
+  // nav lights: their colored light on the floor, so you can tell they are on even where the wingtip lens itself is
+  // small. Red under the left wingtip light, green under the right one, a faint white behind the tail light.
+  // Placed each frame from the lamps' real positions in the model (navLeft, navRight at the wingtips, tail on the
+  // rudder's trailing edge); offset = meters [sideways, aft] of the lamp (the right tip sits near the frame's edge
+  // in this view, so its pool stays right under it); opacity = [dim hangar, day].
+  const navPools = [
+    ['navLeft', 0xff2a1f, 1.3, [0, 0], [0.4, 0.08]], ['navRight', 0x22ff55, 1.3, [0, 0], [0.4, 0.08]], ['tail', 0xffffff, 1.0, [0, 0.55], [0.18, 0]],
+  ].map(([lamp, color, size, offset, opacity]) => {
+    const m = pool(lamp, color, size, size, 0);
+    m.name = lamp + '-pool'; Object.assign(m.userData, { offset, opacity });
+    return m;
+  });
+  const placeNav = (m) => {
+    plane.lamps[m.userData.name].lens.getWorldPosition(m.position);
+    m.position.set(m.position.x + m.userData.offset[0], floor.position.y + 0.005, m.position.z + m.userData.offset[1]);
+  };
 
   let mode = 'dim';
   function setMode(m) {
@@ -112,6 +129,7 @@ export function createView3d(figure, { livery = {} } = {}) {
     taxiSpot.intensity = taxi ? (day ? 5 : 16) : 0;
     taxiPool.visible = taxi; taxiPool.material.opacity = day ? 0.12 : 0.42;
     landingPool.visible = !!L.landing; landingPool.material.opacity = day ? 0.22 : 0.6;
+    for (const m of navPools) { placeNav(m); m.material.opacity = m.userData.opacity[day ? 1 : 0]; m.visible = !!L.nav && m.material.opacity > 0; }
   }
   function render() {
     const now = performance.now(), dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
@@ -123,7 +141,7 @@ export function createView3d(figure, { livery = {} } = {}) {
   function loop() { render(); raf = requestAnimationFrame(loop); }
 
   const api = {
-    plane, scene, camera, renderer, canvas, pools: { taxi: taxiPool, landing: landingPool }, spots: { taxi: taxiSpot, landing: landingSpot },
+    plane, scene, camera, renderer, canvas, pools: { taxi: taxiPool, landing: landingPool, navLeft: navPools[0], navRight: navPools[1], tail: navPools[2] }, spots: { taxi: taxiSpot, landing: landingSpot },
     state: { frames: 0, mode },
     sync(a) { airplane = a; },
     /** Draw one frame now (tests); dt = seconds to advance the propeller etc. */

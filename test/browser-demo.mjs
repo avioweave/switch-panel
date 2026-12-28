@@ -139,10 +139,18 @@ let v = await view(0.1);
 check('3D view: propeller turning fast shows the blur disc', v.propRpm > 2000 && v.propDisc > 0.9, JSON.stringify({ rpm: v.propRpm, disc: v.propDisc }));
 const a0 = (await view(0.02)).propAngle, a1 = (await view(0.004)).propAngle;
 check('3D view: propeller angle advances with the engine', a0 !== a1, `${a0} -> ${a1}`);
+const flashing = await page.evaluate(() => ({ strobe: demo.plane.switches.STROBE, beacon: demo.plane.switches.BEACON }));
+const nv0 = { l: await region('pool:navLeft', 10), r: await region('pool:navRight', 10) };
 await click('#preview', 'switch', 'NAV');
 await wait(200);
 v = await view();
 check('NAV on: the 3D view shows the nav lights', v.lights.nav === true, JSON.stringify(v.lights));
+// nav lights tint the floor: red just outboard of the left wingtip, green of the right (real pixels)
+const nv1 = { l: await region('pool:navLeft', 10), r: await region('pool:navRight', 10) };
+const navPools = await page.evaluate(() => Object.fromEntries(['navLeft', 'navRight', 'tail'].map((k) => [k, demo.view3d.pools[k].visible])));
+check('NAV on: red glow on the floor near the left wingtip', !flashing.strobe && !flashing.beacon && navPools.navLeft && nv1.l.r - nv0.l.r > 12 && nv1.l.r - nv0.l.r > 2 * (nv1.l.g - nv0.l.g), `${short(nv0.l)} -> ${short(nv1.l)} ${JSON.stringify(flashing)}`);
+check('NAV on: green glow on the floor near the right wingtip', navPools.navRight && navPools.tail && nv1.r.g - nv0.r.g > 12 && nv1.r.g - nv0.r.g > 2 * (nv1.r.r - nv0.r.r), `${short(nv0.r)} -> ${short(nv1.r)}`);
+await page.locator('#plane3d').screenshot({ path: `${out}/view3d-nav.png` });
 s = await page.evaluate(() => {
   const vp = document.querySelector('#view3d .viewport');
   const text = [...vp.querySelectorAll('*')].filter((e) => !e.closest('#dash') && e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())).length;
@@ -558,6 +566,14 @@ for (const [w, h] of [[1440, 760], [1280, 700]]) for (const q of ['', '?mock=1&p
   const r = await rectsOf(pg);
   check(`layout ${w}x${h}${q ? ' with a connected panel' : ''}: panel picture and 3D view (with its dashboard inside) fully on screen`, r.panel[3] <= r.vh && r.view[3] <= r.vh && r.status[3] <= r.vh && r.view[0] >= r.panel[2] && r.scrollY === 0 && r.dash[0] >= r.view[0] && r.dash[2] <= r.view[2] && r.dash[1] >= r.view[1] && r.dash[3] <= r.view[3], JSON.stringify(r));
   if (w === 1440) await pg.screenshot({ path: `${out}/layout-${w}x${h}${q ? '-mock' : ''}.png` });
+  if (!q) {   // night (dim hangar) with BAT and NAV on: the nav lights' red and green glow on the floor
+    await pg.evaluate(() => { const m = demo.previewBus.panels[0]; m.flip('BAT', true); m.flip('NAV', true); });
+    const navOn = await pg.waitForFunction(() => demo.plane.switches.BAT && demo.plane.switches.NAV && demo.view3d.pools.navLeft.visible, null, { timeout: 30000 }).then(() => true, () => false);
+    await pg.waitForTimeout(600);
+    const r2 = await rectsOf(pg);
+    check(`layout ${w}x${h} with NAV on at night: nav glow shown, still one screen`, navOn && r2.scrollY === 0 && r2.view[3] <= r2.vh, JSON.stringify(r2));
+    await pg.screenshot({ path: `${out}/layout-${w}x${h}-nav-night.png` });
+  }
   await pg.close();
 }
 {

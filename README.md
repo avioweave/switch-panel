@@ -123,7 +123,9 @@ connected it follows the real switches:
   BOTH yourself. The page says the same under the panel picture ("What do the knob's OFF, R, L, BOTH and START
   mean?") and in the word list. In the 3D view, START cranks the propeller slowly; once the engine runs, the propeller turns into a blurred disc
   with yellow tips. OFF stops it.
-- **Lights:** NAV lights the red left wingtip, green right wingtip and white tail light; BEACON flashes red on top of
+- **Lights:** NAV lights the red left wingtip, green right wingtip and white tail light, and casts a soft red glow on
+  the floor under the left wingtip, green under the right and a faint white one behind the tail, so you can tell
+  they are on (very faint in daylight); BEACON flashes red on top of
   the tail; STROBE flashes white on the wingtips and tail; LANDING (in the left wing) shines a narrow, bright beam
   far ahead; TAXI (on the nose gear leg) a wider, dimmer pool of light on the floor just ahead of the nose wheel,
   and it folds away with the gear; PANEL lights the cabin (seen through the clear canopy: two front seats, a rear
