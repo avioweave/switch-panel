@@ -13,10 +13,10 @@ test('livery contract: six patterns (avioweave first); the original six palettes
   assert.equal(LIVERY_PALETTES.length, 16);
   assert.deepEqual(LIVERY_PALETTES.filter((_, i) => i % 2 === 0).slice(1, 7).map((p) => [p.name, p.base, p.primary, p.accent]), original);
   assert.equal(LIVERY_PALETTES[0].name, 'AvioWeave');
-  assert.deepEqual(normLivery({}), { fairing: 'auto', spinner: 'auto', backing: 'default', textColor: 'auto', registration: 'NAVIO', pattern: 'avioweave', wingPattern: 'avioweave', colors: { base: 0xf5f7fa, primary: 0x14295e, accent: 0x35b6ec } });
+  assert.deepEqual(normLivery({}), { fairing: 'auto', spinner: 'auto', finish: { base: 'gloss', primary: 'gloss', accent: 'gloss' }, backing: 'default', textColor: 'auto', registration: 'NAVIO', pattern: 'avioweave', wingPattern: 'avioweave', colors: { base: 0xf5f7fa, primary: 0x14295e, accent: 0x35b6ec } });
   assert.equal(normLivery({ pattern: 'toString' }).pattern, 'avioweave');      // unknown names fall back
   assert.equal(normLivery({ wingPattern: 'nope' }).wingPattern, 'avioweave');
-  assert.deepEqual(LIVERY_PRESETS.map((p) => [p.name, p.pattern, p.wingPattern, p.colors.name]), [['AvioWeave', 'avioweave', 'avioweave', 'AvioWeave'], ['classic red and navy', 'stripes', 'classic', 'red and navy'], ['Charcoal & Gold', 'stripes', 'tip-bands', 'Charcoal & Gold']]);
+  assert.deepEqual(LIVERY_PRESETS.map((p) => [p.name, p.pattern, p.wingPattern, p.colors.name]), [['AvioWeave', 'avioweave', 'avioweave', 'AvioWeave'], ['classic red and navy', 'stripes', 'classic', 'red and navy'], ['Charcoal & Gold', 'stripes', 'tip-bands', 'Charcoal & Gold']]);   // (Charcoal & Gold has metallic silver and gold since 0.6.3)
   // made up on purpose: a real US mark has a digit 1-9 right after the N, so the default can never be a real airplane
   assert.match(DEFAULT_LIVERY.registration, /^N/);
   assert.doesNotMatch(DEFAULT_LIVERY.registration, /^N[1-9]/);
