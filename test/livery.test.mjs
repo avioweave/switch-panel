@@ -3,20 +3,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LIVERY_PATTERNS, LIVERY_PALETTES, LIVERY_PRESETS, DEFAULT_LIVERY, normLivery, marksColor, luminance, partColors, patternBands, paintAt, drawPaint, PAINT_W, PAINT_H } from '../demo/vendor/avioweave-hangar/src/models/needle/livery.js';
 
-test('livery contract: six patterns (avioweave first); the original six palettes kept, in order, among fourteen; default AvioWeave, NAVIO', () => {
+test('livery contract: six patterns (avioweave first); the original six palettes kept, in order, among sixteen (0.6.2 adds two Charcoal & Gold sets); default AvioWeave, NAVIO', () => {
   assert.deepEqual(LIVERY_PATTERNS, ['avioweave', 'stripes', 'swoosh', 'two-tone', 'ribbon', 'chevron']);
   const original = [
     ['red and navy', 0xf2f2ee, 0x9c0d12, 0x1d2a58], ['blue and gold', 0xf4f4ef, 0x1d3c78, 0xc9a227],
     ['teal and ochre', 0xf5f7f4, 0x176b72, 0xd0a446], ['brown and harvest gold', 0xf3ead2, 0x6e3a1c, 0xd9a22b],
     ['green and copper', 0xeeeae0, 0x2f5c3c, 0xb06a30], ['charcoal and orange', 0xf0f0ee, 0x363b42, 0xe0702a],
   ];
-  assert.equal(LIVERY_PALETTES.length, 14);
-  assert.deepEqual(LIVERY_PALETTES.filter((_, i) => i % 2 === 0).slice(1).map((p) => [p.name, p.base, p.primary, p.accent]), original);
+  assert.equal(LIVERY_PALETTES.length, 16);
+  assert.deepEqual(LIVERY_PALETTES.filter((_, i) => i % 2 === 0).slice(1, 7).map((p) => [p.name, p.base, p.primary, p.accent]), original);
   assert.equal(LIVERY_PALETTES[0].name, 'AvioWeave');
-  assert.deepEqual(normLivery({}), { registration: 'NAVIO', pattern: 'avioweave', wingPattern: 'avioweave', colors: { base: 0xf5f7fa, primary: 0x14295e, accent: 0x35b6ec } });
+  assert.deepEqual(normLivery({}), { fairing: 'auto', spinner: 'auto', backing: 'default', textColor: 'auto', registration: 'NAVIO', pattern: 'avioweave', wingPattern: 'avioweave', colors: { base: 0xf5f7fa, primary: 0x14295e, accent: 0x35b6ec } });
   assert.equal(normLivery({ pattern: 'toString' }).pattern, 'avioweave');      // unknown names fall back
   assert.equal(normLivery({ wingPattern: 'nope' }).wingPattern, 'avioweave');
-  assert.deepEqual(LIVERY_PRESETS.map((p) => [p.name, p.pattern, p.wingPattern, p.colors.name]), [['AvioWeave', 'avioweave', 'avioweave', 'AvioWeave'], ['classic red and navy', 'stripes', 'classic', 'red and navy']]);
+  assert.deepEqual(LIVERY_PRESETS.map((p) => [p.name, p.pattern, p.wingPattern, p.colors.name]), [['AvioWeave', 'avioweave', 'avioweave', 'AvioWeave'], ['classic red and navy', 'stripes', 'classic', 'red and navy'], ['Charcoal & Gold', 'stripes', 'tip-bands', 'Charcoal & Gold']]);
   // made up on purpose: a real US mark has a digit 1-9 right after the N, so the default can never be a real airplane
   assert.match(DEFAULT_LIVERY.registration, /^N/);
   assert.doesNotMatch(DEFAULT_LIVERY.registration, /^N[1-9]/);
