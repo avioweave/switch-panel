@@ -6,6 +6,8 @@ AvioWeave Switch Panel. Part of the AvioWeave family of browser-based flight sim
 collection of open-source libraries that connects physical flight simulator hardware to web browsers, enabling
 cross-platform cockpit integration without manufacturer-specific desktop software.
 
+**See the family together:** [AvioWeave Sim](https://github.com/lewismoten/avioweave-sim) is a browser sim where you drive and fly a real county (Warren County, Virginia). Live demo: https://lewismoten.github.io/avioweave-sim/
+
 This library talks to a USB airplane "switch panel" straight from a web page: it reads the panel's thirteen on/off
 switches (battery, alternator, radios, fuel pump, de-ice, pitot heat, cowl flaps and six kinds of lights), the
 five-position magneto (ignition) knob and the landing gear lever, and it sets the panel's three landing gear lights to
