@@ -1,5 +1,5 @@
 {
-  "name": "@lewismoten/avioweave-switch-panel",
+  "name": "@avioweave/switch-panel",
   "version": "0.2.1",
   "description": "AvioWeave Switch Panel. Part of the AvioWeave family of browser-based flight simulator peripherals.",
   "type": "module",
@@ -28,13 +28,16 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lewismoten/avioweave-switch-panel.git"
+    "url": "git+https://github.com/avioweave/switch-panel.git"
   },
-  "homepage": "https://lewismoten.github.io/avioweave-switch-panel/",
+  "homepage": "https://avioweave.github.io/switch-panel/",
   "bugs": {
-    "url": "https://github.com/lewismoten/avioweave-switch-panel/issues"
+    "url": "https://github.com/avioweave/switch-panel/issues"
   },
   "devDependencies": {
-    "@lewismoten/avioweave-hangar": "github:lewismoten/avioweave-hangar#v0.8.1"
+    "@avioweave/hangar": "github:avioweave/hangar#v0.8.1"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

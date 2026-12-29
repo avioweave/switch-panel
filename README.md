@@ -6,7 +6,7 @@ AvioWeave Switch Panel. Part of the AvioWeave family of browser-based flight sim
 collection of open-source libraries that connects physical flight simulator hardware to web browsers, enabling
 cross-platform cockpit integration without manufacturer-specific desktop software.
 
-**See the family together:** [AvioWeave Sim](https://github.com/lewismoten/avioweave-sim) is a browser sim where you drive and fly a real county (Warren County, Virginia). Live demo: https://lewismoten.github.io/avioweave-sim/
+**See the family together:** [AvioWeave Sim](https://github.com/avioweave/sim) is a browser sim where you drive and fly a real county (Warren County, Virginia). Live demo: https://avioweave.github.io/sim/ All AvioWeave libraries: https://github.com/avioweave and https://avioweave.github.io/
 
 This library talks to a USB airplane "switch panel" straight from a web page: it reads the panel's thirteen on/off
 switches (battery, alternator, radios, fuel pump, de-ice, pitot heat, cowl flaps and six kinds of lights), the
@@ -17,7 +17,7 @@ Works with the **Logitech G Flight Switch Panel** (formerly Saitek Pro Flight Sw
 `06A3:0D67`. Not made, endorsed or supported by Logitech; the names are used only to say which hardware this talks
 to.
 
-**Live demo:** https://lewismoten.github.io/avioweave-switch-panel/ (Chrome or Edge; works without a panel too)
+**Live demo:** https://avioweave.github.io/switch-panel/ (Chrome or Edge; works without a panel too)
 
 > Status: 0.2.0. Built from published protocol notes and tested against pretend (mock) panels. Tested on one real
 > panel so far, on macOS + Chrome through a USB-C hub (see Tested hardware): the switches and the gear lever report
@@ -151,10 +151,10 @@ build step. The library itself (`src/`) has no dependencies.
 
 ### The 3D airplane's paint (skin contract)
 
-The airplane is Needle (working name) from the [AvioWeave Hangar](https://github.com/lewismoten/avioweave-hangar)
+The airplane is Needle (working name) from the [AvioWeave Hangar](https://github.com/avioweave/hangar)
 package, which holds AvioWeave's own 3D models for anyone's three.js games (three levels of detail, doors, control
 surfaces, every light; its README has the full API). This demo shows its most detailed level. The package is a
-development dependency (`github:lewismoten/avioweave-hangar#v0.1.0`); because the demo has no build step,
+development dependency (`github:avioweave/hangar#v0.1.0`); because the demo has no build step,
 `npm run sync-hangar` copies the installed package into `demo/vendor/avioweave-hangar/` (with a `VERSION.md`), and
 `test/hangar-sync.test.mjs` fails if that copy differs from the installed package, so the AvioWeave demos stay in
 step. To update: bump the tag in `package.json`, `npm install`, `npm run sync-hangar`, commit.
@@ -212,15 +212,15 @@ behind the Connect button (`&panels=3` for three; `&read=0` makes them not answe
 
 ## Install
 
-The package name is **`@lewismoten/avioweave-switch-panel`**. It is plain ES modules with no build step, so you can
+The package name is **`@avioweave/switch-panel`**. It is plain ES modules with no build step, so you can
 also copy the `src/` folder into your project, or install straight from GitHub (it is not on the npm registry yet):
 
 ```sh
-npm install github:lewismoten/avioweave-switch-panel
+npm install github:avioweave/switch-panel
 ```
 
 ```js
-import { SwitchPanels } from '@lewismoten/avioweave-switch-panel';
+import { SwitchPanels } from '@avioweave/switch-panel';
 ```
 
 ## Connect, read the switches, light the gear
