@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const from = join(root, 'node_modules', '@lewismoten', 'avioweave-hangar');
+const from = join(root, 'node_modules', '@avioweave', 'hangar');
 const to = join(root, 'demo', 'vendor', 'avioweave-hangar');
 if (!existsSync(join(from, 'package.json'))) {
   console.error('The hangar package is not installed: run npm install first.');

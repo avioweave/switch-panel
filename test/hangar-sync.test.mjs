@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
 const vendored = join(root, 'demo', 'vendor', 'avioweave-hangar');
-const installed = join(root, 'node_modules', '@lewismoten', 'avioweave-hangar');
+const installed = join(root, 'node_modules', '@avioweave', 'hangar');
 const files = (dir) => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? files(p) : [p]; });
 const list = (dir, only) => files(dir).map((p) => relative(dir, p)).filter((p) => only.some((o) => p === o || p.startsWith(o + '/'))).sort();
 const SHIPPED = ['src', 'README.md', 'LICENSE', 'package.json'];
